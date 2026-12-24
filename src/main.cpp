@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 #include <cstdlib>
+#include <vector>
 #include <mmsystem.h>
 #pragma comment(lib,"winmm.lib")
 #pragma comment(lib,"advapi32.lib")
@@ -23,7 +24,7 @@ static ComPtr<ID2D1SolidColorBrush> brush;
 static int page=0, selected=0, media=0, control=0, profile=1;
 static bool center=false, full=false;
 static int detail=-1;
-static bool music=false; static MCIDEVICEID musicDevice=0;
+static bool music=false; 
 static bool plusActive=false, soundEnabled=true; static int topFocus=-1, settingsRow=0, profileTab=0; static wchar_t userName[64]=L"massPS5"; static bool extraUser=false; static wchar_t draftName[64]={}; static bool nameError=false;
 static void clickSound(WPARAM key){
  if(!soundEnabled)return;
@@ -33,13 +34,28 @@ static void clickSound(WPARAM key){
  for(int i=0;i<9600;i++){float t=i/48000.f;float f=j==0?720.f:j==1?940.f:480.f;float env=fminf(1,t/.008f)*expf(-t*(j==0?42.f:22.f));v.pcm[i]=(short)(2300*env*(sinf(6.2831853f*f*t)+.27f*sinf(6.2831853f*f*1.5f*t)));}}ready=true;}
  int j=key==VK_RETURN?1:key==VK_ESCAPE?2:0;PlaySoundW(reinterpret_cast<LPCWSTR>(&tones[j]),nullptr,SND_MEMORY|SND_ASYNC|SND_NODEFAULT);
 }
+static HWAVEOUT ambientOut=nullptr;
+static WAVEHDR ambientHeader{};
+static std::vector<short> ambientPCM;
 static void audio(bool on){
  if(on==music)return;music=on;
- if(!on){mciSendStringW(L"close masspsmusic",nullptr,0,nullptr);return;}
- wchar_t path[MAX_PATH],cmd[MAX_PATH+80];DWORD n=GetModuleFileNameW(nullptr,path,MAX_PATH);if(!n||n>=MAX_PATH)return;auto slash=wcsrchr(path,L'\\');if(!slash||slash-path+10>=MAX_PATH)return;wcscpy_s(slash+1,MAX_PATH-(slash-path)-1,L"menu.wav");
- if(GetFileAttributesW(path)==INVALID_FILE_ATTRIBUTES)return;
- swprintf_s(cmd,L"open \"%s\" type waveaudio alias masspsmusic",path);
- if(!mciSendStringW(cmd,nullptr,0,nullptr))mciSendStringW(L"play masspsmusic repeat",nullptr,0,nullptr);
+ if(!on){if(ambientOut){waveOutReset(ambientOut);waveOutUnprepareHeader(ambientOut,&ambientHeader,sizeof(ambientHeader));waveOutClose(ambientOut);ambientOut=nullptr;}return;}
+ constexpr int rate=22050, seconds=32, count=rate*seconds;
+ if(ambientPCM.empty()){
+ ambientPCM.resize(count*2);
+ const float notes[4][4]={{130.813f,196.f,261.626f,329.628f},{110.f,164.814f,220.f,261.626f},{87.307f,130.813f,174.614f,220.f},{98.f,146.832f,196.f,293.665f}};
+ constexpr float tau=6.283185307f;
+ for(int i=0;i<count;i++){float t=float(i)/rate;float sum=0;
+ for(int c=0;c<4;c++){float d=t-c*8.f;while(d<0)d+=seconds;while(d>=seconds)d-=seconds;if(d>=12.f)continue;float env=sinf(3.14159265f*d/12.f);env*=env;
+ for(int j=0;j<4;j++){float f=notes[c][j];sum+=env*(sinf(tau*f*d+.3f*sinf(tau*.13f*d))+ .22f*sinf(tau*2*f*d))*(j==0?1.f:.55f);}}
+ float shimmer=.16f*sinf(tau*523.252f*t)*powf(.5f+.5f*cosf(tau*t/8.f),8.f);
+ ambientPCM[2*i]=(short)(650*(sum+shimmer));ambientPCM[2*i+1]=(short)(650*(sum-shimmer));}
+ }
+ WAVEFORMATEX fmt{};fmt.wFormatTag=WAVE_FORMAT_PCM;fmt.nChannels=2;fmt.nSamplesPerSec=rate;fmt.wBitsPerSample=16;fmt.nBlockAlign=4;fmt.nAvgBytesPerSec=rate*4;
+ if(waveOutOpen(&ambientOut,WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR){ambientOut=nullptr;music=false;return;}
+ ambientHeader={};ambientHeader.lpData=reinterpret_cast<LPSTR>(ambientPCM.data());ambientHeader.dwBufferLength=DWORD(ambientPCM.size()*sizeof(short));ambientHeader.dwFlags=WHDR_BEGINLOOP|WHDR_ENDLOOP;ambientHeader.dwLoops=0xffffffff;
+ if(waveOutPrepareHeader(ambientOut,&ambientHeader,sizeof(ambientHeader))!=MMSYSERR_NOERROR){waveOutClose(ambientOut);ambientOut=nullptr;return;}
+ if(waveOutWrite(ambientOut,&ambientHeader,sizeof(ambientHeader))!=MMSYSERR_NOERROR){waveOutUnprepareHeader(ambientOut,&ambientHeader,sizeof(ambientHeader));waveOutClose(ambientOut);ambientOut=nullptr;}
 }
 static RECT oldWindow{};
 static ULONGLONG started=0;
