@@ -24,7 +24,7 @@ static int page=0, selected=0, media=0, control=0, profile=1;
 static bool center=false, full=false;
 static int detail=-1;
 static bool music=false;
-static bool plusActive=false, soundEnabled=true; static int topFocus=-1, settingsRow=0, profileTab=0; static wchar_t userName[64]=L"massPS5"; static bool extraUser=false; static HWND nameEdit=nullptr;
+static bool plusActive=false, soundEnabled=true; static int topFocus=-1, settingsRow=0, profileTab=0; static wchar_t userName[64]=L"massPS5"; static bool extraUser=false; static wchar_t draftName[64]={}; static bool nameError=false;
 static void clickSound(WPARAM key){
  if(!soundEnabled)return;
  struct Wave { char riff[4]; DWORD size; char wave[4],fmt[4]; DWORD fmtSize; WORD format,channels; DWORD rate,bytes; WORD align,bits; char data[4]; DWORD length; short pcm[9600]; };
@@ -138,7 +138,7 @@ static void draw(){
  color(1,1,1);
  if(page==0){if(t>=3&&t<7){color(0,0,0);rect(0,0,1280,720);color(1,1,1,fminf(1,fminf(t-3,7-t)));psMark(640,350,2.0f);}else if(t>=7&&t<8){label(L"Welcome to PS5",0,340,1280,60,24,true);}}
  else if(page==3){label(L"Press the PS button on your controller.",0,175,1280,50,25,true);ring(640,365,26);glyph(6,640,365,1.1f);label(L"Enter to continue",0,650,1280,40,18,true);}
- else if(page==4){label(L"Add User",65,75,1000,60,35);label(L"Enter a local user name",65,125,1000,40,22);}
+ else if(page==4){color(.035f,.045f,.07f);rect(0,0,1280,720);color(1,1,1);label(L"Add User",100,90,1080,65,40);label(L"Enter a local user name",100,165,1080,50,25);color(.12f,.15f,.21f);rect(100,245,1080,75,8);color(.9f,.94f,1);outline(100,245,1080,75,8);label(draftName[0]?draftName:L"Type your name...",120,263,1040,50,28);color(.9f,.92f,.96f);rect(100,375,300,55,27);color(.05f,.07f,.1f);label(L"Create user",100,387,300,40,24,true);color(1,1,1);label(L"Enter  Confirm     Esc  Cancel     Backspace  Delete",100,620,1080,50,22);if(nameError){color(1,.45f,.4f);label(L"Enter a valid name or check local storage permissions.",100,455,1080,50,22);}}
  else {label(L"Welcome Back",0,100,1280,65,32,true);color(.75f,.75f,.8f);label(L"Who's using this controller?",0,165,1280,40,23,true);
  for(int i=0;i<(extraUser?3:2);i++){float x=535+i*210-(extraUser?105:0); color(.23f,.25f,.32f);circle(x,350,62);color(1,1,1);if(i==profile)ui->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(x,350),72,72),brush.Get(),2);if(i==0){line(x-15,350,x+15,350,3);line(x,335,x,365,3);}else glyph(7,x,350,2.5f);label(i==0?L"Add User":i==1?L"massPS5":userName,x-90,430,180,40,22,true);}
  label(L"Enter  Select",0,655,1280,40,18,true);}
@@ -178,12 +178,14 @@ static bool resize(UINT w,UINT h){
 static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  if(m==WM_DESTROY){audio(false);PostQuitMessage(0);return 0;}
  if(m==WM_SIZE&&swap&&w!=SIZE_MINIMIZED){resize(LOWORD(l),HIWORD(l));return 0;}
- if(m==WM_COMMAND&&LOWORD(w)==1001&&page==4){GetWindowTextW(nameEdit,userName,64);if(!userName[0])return 0;DestroyWindow(nameEdit);DestroyWindow(GetDlgItem(h,1001));nameEdit=nullptr;extraUser=true;HKEY userKey;if(RegCreateKeyExW(HKEY_CURRENT_USER,L"Software\\massPS5",0,nullptr,0,KEY_SET_VALUE,nullptr,&userKey,nullptr)==ERROR_SUCCESS){RegSetValueExW(userKey,L"UserName",0,REG_SZ,reinterpret_cast<const BYTE*>(userName),DWORD((wcslen(userName)+1)*sizeof(wchar_t)));RegCloseKey(userKey);}profile=2;page=1;SetFocus(h);return 0;}
+ if(m==WM_CHAR&&page==4){size_t n=wcslen(draftName);if(w==8){if(n)draftName[n-1]=0;}else if(w>=32&&w!=127&&n<63){draftName[n]=(wchar_t)w;draftName[n+1]=0;}nameError=false;return 0;}
  if(m==WM_KEYDOWN){
+ if(page==4){if(w==VK_ESCAPE){page=1;profile=0;return 0;}if(w==VK_RETURN){size_t n=wcslen(draftName);while(n&&draftName[n-1]==L' ')draftName[--n]=0;const wchar_t* name=draftName;while(*name==L' ')++name;if(!*name){nameError=true;return 0;}HKEY key;if(RegCreateKeyExW(HKEY_CURRENT_USER,L"Software\\massPS5",0,nullptr,0,KEY_SET_VALUE,nullptr,&key,nullptr)!=ERROR_SUCCESS){nameError=true;return 0;}LONG result=RegSetValueExW(key,L"UserName",0,REG_SZ,reinterpret_cast<const BYTE*>(name),DWORD((wcslen(name)+1)*sizeof(wchar_t)));RegCloseKey(key);if(result!=ERROR_SUCCESS){nameError=true;return 0;}wcscpy_s(userName,64,name);extraUser=true;profile=2;page=1;clickSound(w);return 0;}return 0;}
+
  if(w==VK_LEFT||w==VK_RIGHT||w==VK_RETURN||w==VK_TAB||w==VK_F2||w==VK_ESCAPE)clickSound(w);
  if(w==VK_F11){if(!full){GetWindowRect(h,&oldWindow);MONITORINFO mi{sizeof(MONITORINFO)};GetMonitorInfoW(MonitorFromWindow(h,MONITOR_DEFAULTTONEAREST),&mi);SetWindowLongPtrW(h,GWL_STYLE,WS_POPUP|WS_VISIBLE);SetWindowPos(h,HWND_TOP,mi.rcMonitor.left,mi.rcMonitor.top,mi.rcMonitor.right-mi.rcMonitor.left,mi.rcMonitor.bottom-mi.rcMonitor.top,SWP_FRAMECHANGED);}else{SetWindowLongPtrW(h,GWL_STYLE,WS_OVERLAPPEDWINDOW|WS_VISIBLE);SetWindowPos(h,nullptr,oldWindow.left,oldWindow.top,oldWindow.right-oldWindow.left,oldWindow.bottom-oldWindow.top,SWP_FRAMECHANGED|SWP_NOZORDER);}full=!full;return 0;}
  if(page==0){page=3;return 0;}if(page==3){if(w==VK_RETURN||w==VK_SPACE)page=1;return 0;}
- if(page==1){int count=extraUser?3:2;if(w==VK_LEFT)profile=(profile+count-1)%count;if(w==VK_RIGHT)profile=(profile+1)%count;if(w==VK_RETURN){if(profile==0){page=4;nameEdit=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL,100,180,360,35,h,nullptr,GetModuleHandleW(nullptr),nullptr);CreateWindowW(L"BUTTON",L"Create user",WS_CHILD|WS_VISIBLE,100,225,160,35,h,(HMENU)1001,GetModuleHandleW(nullptr),nullptr);SetFocus(nameEdit);}else page=2;}if(w==VK_ESCAPE)DestroyWindow(h);return 0;}
+ if(page==1){int count=extraUser?3:2;if(w==VK_LEFT)profile=(profile+count-1)%count;if(w==VK_RIGHT)profile=(profile+1)%count;if(w==VK_RETURN){if(profile==0){page=4;draftName[0]=0;nameError=false;SetFocus(h);}else page=2;}if(w==VK_ESCAPE)DestroyWindow(h);return 0;}
  if(w==VK_F2){center=!center;return 0;}
  if(w==VK_ESCAPE){if(center)center=false;else if(detail>=0){detail=-1;fade=.35f;}else page=1;return 0;}
  if(center){if(w==VK_LEFT)control=(control+8)%9;if(w==VK_RIGHT)control=(control+1)%9;if(w==VK_RETURN){if(control==8)DestroyWindow(h);else if(control==7){detail=20;center=false;}else if(control==0)center=false;}return 0;}
