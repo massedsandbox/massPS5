@@ -3,8 +3,10 @@
 #include <d2d1.h>
 #include <dwrite.h>
 #include <cmath>
+#include <cstring>
 #include <mmsystem.h>
 #pragma comment(lib,"winmm.lib")
+#pragma comment(lib,"advapi32.lib")
 #pragma comment(lib,"d2d1.lib")
 #pragma comment(lib,"dwrite.lib")
 #include <wrl/client.h>
@@ -21,7 +23,14 @@ static int page=0, selected=0, media=0, control=0, profile=1;
 static bool center=false, full=false;
 static int detail=-1;
 static bool music=false;
-static void clickSound(){ wchar_t path[MAX_PATH]; DWORD n=GetModuleFileNameW(nullptr,path,MAX_PATH); if(!n||n>=MAX_PATH)return; wchar_t* slash=wcsrchr(path,L'\\'); if(!slash)return; const wchar_t* name=L"navigate.wav"; if((slash-path)+1+wcslen(name)>=MAX_PATH)return; wcscpy_s(slash+1,MAX_PATH-(slash-path)-1,name); if(GetFileAttributesW(path)!=INVALID_FILE_ATTRIBUTES)PlaySoundW(path,nullptr,SND_FILENAME|SND_ASYNC|SND_NODEFAULT); }
+static bool plusActive=false;
+static void clickSound(WPARAM key){
+ struct Wave { char riff[4]; DWORD size; char wave[4],fmt[4]; DWORD fmtSize; WORD format,channels; DWORD rate,bytes; WORD align,bits; char data[4]; DWORD length; short pcm[9600]; };
+ static Wave tones[3]{};static bool ready=false;
+ if(!ready){for(int j=0;j<3;j++){auto& v=tones[j];memcpy(v.riff,"RIFF",4);memcpy(v.wave,"WAVE",4);memcpy(v.fmt,"fmt ",4);memcpy(v.data,"data",4);v.size=sizeof(Wave)-8;v.fmtSize=16;v.format=1;v.channels=1;v.rate=48000;v.bytes=96000;v.align=2;v.bits=16;v.length=sizeof(v.pcm);
+ for(int i=0;i<9600;i++){float t=i/48000.f;float f=j==0?720.f:j==1?940.f:480.f;float env=fminf(1,t/.008f)*expf(-t*(j==0?42.f:22.f));v.pcm[i]=(short)(2300*env*(sinf(6.2831853f*f*t)+.27f*sinf(6.2831853f*f*1.5f*t)));}}ready=true;}
+ int j=key==VK_RETURN?1:key==VK_ESCAPE?2:0;PlaySoundW(reinterpret_cast<LPCWSTR>(&tones[j]),nullptr,SND_MEMORY|SND_ASYNC|SND_NODEFAULT);
+}
 static void audio(bool on){if(on==music)return;music=on;if(on)PlaySoundW(L"menu.wav",nullptr,SND_FILENAME|SND_ASYNC|SND_LOOP|SND_NODEFAULT);else PlaySoundW(nullptr,nullptr,0);}
 static RECT oldWindow{};
 static ULONGLONG started=0;
@@ -80,12 +89,13 @@ static void glyph(int id,float x,float y,float scale=1){
  case 10: ring(0,0,9);ring(0,0,3);for(int i=0;i<8;i++){float a=i*3.14159f/4;line(cosf(a)*9,sinf(a)*9,cosf(a)*14,sinf(a)*14,4);}break;
  case 11: outline(-12,-8,24,22,2);ui->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(0,-8),5,6),brush.Get(),2);break;
  case 12: for(int i=0;i<2;i++)for(int j=0;j<2;j++)outline(-13+i*15,-13+j*15,11,11,1);break;
+ case 14: rect(-4,-15,8,30,1);rect(-15,-4,30,8,1);break;
  case 13: line(-8,-12,12,0,3);line(12,0,-8,12,3);line(-8,12,-8,-12,3);break;
  default: ring(0,0,12);break;
  }
  ui->SetTransform(old);
 }
-static const wchar_t* games[]={L"massPS Store",L"Welcome",L"Neon Runner",L"Pixel Adventure",L"Media Gallery",L"Game Library"};
+static const wchar_t* games[]={L"massPS Store",L"PlayStation Plus",L"Neon Runner",L"Pixel Adventure",L"Media Gallery",L"Game Library"};
 static const wchar_t* symbols[]={L"\u25a3",L"\u2726",L"\u25b3",L"\u25c7",L"\u25a7",L"\u25a6"};
 static const wchar_t* apps[]={L"Media Home",L"Music",L"Video",L"Gallery",L"Library",L"Settings"};
 static const wchar_t* controls[]={L"Home",L"Switcher",L"Notifications",L"Game Base",L"Music",L"Sound",L"Accessories",L"Profile",L"Power"};
@@ -116,17 +126,17 @@ static void draw(){
  label(L"Enter  Select",0,655,1280,40,18,true);}
  }else{
  color(1,1,1,media?.5f:1);label(L"Games",65,34,120,50,27);color(1,1,1,media?1:.5f);label(L"Media",180,34,120,50,27);
- color(1,1,1);label(L"\u2315     \u2699     \u25cf",960,32,190,50,27);SYSTEMTIME st;GetLocalTime(&st);wchar_t clock[16];wsprintfW(clock,L"%02u:%02u",st.wHour,st.wMinute);label(clock,1160,36,100,40,23);
+ color(1,1,1);glyph(9,974,49,.8f);glyph(10,1030,49,.8f);glyph(7,1086,49,.8f);SYSTEMTIME st;GetLocalTime(&st);wchar_t clock[16];wsprintfW(clock,L"%02u:%02u",st.wHour,st.wMinute);label(clock,1160,36,100,40,23);
  focus+=(selected-focus)*(1-expf(-dt*15));
  for(int i=0;i<6;i++){float scale=1+.28f* (1-fminf(1,fabsf(i-focus)));float w=74+48*(scale-1)/.28f,x=110+i*80+48*fminf(1,fmaxf(0,i-focus)),y=90;
- color(i==0?.12f:.08f+i*.055f,i==0?.35f:.13f+i*.025f,i==0?.75f:.23f+i*.035f);rect(x,y,w,w,9);color(.9f,.94f,1);const int ids[]={11,0,6,13,4,12};const int mids[]={0,4,13,12,12,10};glyph((media?mids:ids)[i],x+w/2,y+w/2,w/42);if(i==selected)outline(x-4,y-4,w+8,w+8,15);}
+ color(i==0?.12f:.08f+i*.055f,i==0?.35f:.13f+i*.025f,i==0?.75f:.23f+i*.035f);rect(x,y,w,w,9);color(.9f,.94f,1);const int ids[]={11,14,6,13,4,12};if(!media&&i==1)color(1,.78f,.12f);const int mids[]={0,4,13,12,12,10};glyph((media?mids:ids)[i],x+w/2,y+w/2,w/42);if(i==selected)outline(x-4,y-4,w+8,w+8,15);}
  color(1,1,1);label((media?apps:games)[selected],110+selected*80+130,172,600,40,22);
  for(int i=0;i<18;i++){color(.08f,.32f,.42f,.065f);line(850+i*34,245,440+i*55,720,28);}
  for(int i=0;i<80;i++){color(.55f,.75f,.85f,.12f);circle(700+fmodf(i*137.3f,570),230+fmodf(i*73.2f,470),1+i%2);}
  color(1,1,1);label((media?apps:games)[selected],65,345,1100,90,56);color(.75f,.8f,.9f);label(selected==0?L"Discover":L"Activities",70,430,850,45,24);
  color(.9f,.92f,.96f);rect(70,505,220,52,26);color(.08f,.1f,.15f);label(L"Open",70,516,220,40,23,true);
  color(.8f,.85f,.95f);label(L"Tab  Games / Media     F2  Control Center     Esc  Switch user",65,665,1150,40,18);
- if(detail>=0){color(.025f,.035f,.06f,.97f);rect(0,0,1280,720);color(1,1,1);label(detail==6?L"massPS5":(media?apps:games)[detail],65,75,1150,80,48);color(.7f,.75f,.85f);if(detail==6){label(L"Overview       Games       Friends       Shared",65,180,1100,60,25);for(int i=0;i<4;i++){color(.12f,.14f,.18f);rect(65+i*290,260,270,300,10);}}else label(L"This section is in development.",65,180,1100,60,25);label(L"Esc  Back",65,660,1100,40,20);}
+ if(detail>=0){color(.025f,.035f,.06f,.97f);rect(0,0,1280,720);color(1,1,1);label(detail==6?L"massPS5":(media?apps:games)[detail],65,75,1150,80,48);color(.7f,.75f,.85f);if(detail==1&&!media){color(1,.78f,.12f);glyph(14,110,240,2);color(1,1,1);label(plusActive?L"Membership active":L"Free membership",165,210,1000,65,36);label(L"Local simulation - no Sony account or payment",165,285,1000,45,23);color(.9f,.92f,.96f);rect(165,370,420,60,30);color(.05f,.07f,.1f);label(plusActive?L"Activated":L"Activate for free",165,382,420,45,24,true);}else if(detail==6){label(L"Overview       Games       Friends       Shared",65,180,1100,60,25);for(int i=0;i<4;i++){color(.12f,.14f,.18f);rect(65+i*290,260,270,300,10);}}else label(L"This section is in development.",65,180,1100,60,25);label(L"Esc  Back",65,660,1100,40,20);}
  if(panel>.005f){color(0,0,0,.68f*panel);rect(0,0,1280,720);ui->SetTransform(D2D1::Matrix3x2F::Translation(0, (1-panel)*180)*D2D1::Matrix3x2F::Scale(sz.width/1280,sz.height/720));for(int i=0;i<3;i++){color(.13f,.15f,.2f);rect(65+i*265,305,245,250,14);color(1,1,1);label(i==0?L"Official news":i==1?L"Recent activity":L"Welcome",80+i*265,490,220,50,22);}
  color(.045f,.05f,.07f,.98f);rect(0,590,1280,130);
  for(int i=0;i<9;i++){float x=100+i*130;color(1,1,1);if(i==control){color(.27f,.3f,.38f);circle(x,635,28);color(1,1,1);}glyph(i,x,635,1.15f);}
@@ -149,18 +159,19 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  if(m==WM_DESTROY){audio(false);PostQuitMessage(0);return 0;}
  if(m==WM_SIZE&&swap&&w!=SIZE_MINIMIZED){resize(LOWORD(l),HIWORD(l));return 0;}
  if(m==WM_KEYDOWN){
- if(w==VK_LEFT||w==VK_RIGHT||w==VK_RETURN||w==VK_TAB||w==VK_F2)clickSound();
+ if(w==VK_LEFT||w==VK_RIGHT||w==VK_RETURN||w==VK_TAB||w==VK_F2||w==VK_ESCAPE)clickSound(w);
  if(w==VK_F11){if(!full){GetWindowRect(h,&oldWindow);MONITORINFO mi{sizeof(MONITORINFO)};GetMonitorInfoW(MonitorFromWindow(h,MONITOR_DEFAULTTONEAREST),&mi);SetWindowLongPtrW(h,GWL_STYLE,WS_POPUP|WS_VISIBLE);SetWindowPos(h,HWND_TOP,mi.rcMonitor.left,mi.rcMonitor.top,mi.rcMonitor.right-mi.rcMonitor.left,mi.rcMonitor.bottom-mi.rcMonitor.top,SWP_FRAMECHANGED);}else{SetWindowLongPtrW(h,GWL_STYLE,WS_OVERLAPPEDWINDOW|WS_VISIBLE);SetWindowPos(h,nullptr,oldWindow.left,oldWindow.top,oldWindow.right-oldWindow.left,oldWindow.bottom-oldWindow.top,SWP_FRAMECHANGED|SWP_NOZORDER);}full=!full;return 0;}
  if(page==0){page=3;return 0;}if(page==3){if(w==VK_RETURN||w==VK_SPACE)page=1;return 0;}
  if(page==1){if(w==VK_LEFT||w==VK_RIGHT)profile=1-profile;if(w==VK_RETURN)page=2;if(w==VK_ESCAPE)DestroyWindow(h);return 0;}
  if(w==VK_F2){center=!center;return 0;}
  if(w==VK_ESCAPE){if(center)center=false;else if(detail>=0){detail=-1;fade=.35f;}else page=1;return 0;}
  if(center){if(w==VK_LEFT)control=(control+8)%9;if(w==VK_RIGHT)control=(control+1)%9;if(w==VK_RETURN){if(control==8)DestroyWindow(h);else if(control==7){detail=6;center=false;}else if(control==0)center=false;}return 0;}
- if(detail>=0)return 0;if(w==VK_RETURN){detail=selected;fade=.35f;return 0;}if(w==VK_TAB){media=1-media;selected=0;}if(w==VK_LEFT)selected=(selected+5)%6;if(w==VK_RIGHT)selected=(selected+1)%6;return 0;
+ if(detail>=0){if(detail==1&&!media&&w==VK_RETURN){plusActive=true;HKEY key;if(RegCreateKeyExW(HKEY_CURRENT_USER,L"Software\\massPS5",0,nullptr,0,KEY_SET_VALUE,nullptr,&key,nullptr)==ERROR_SUCCESS){DWORD value=1;RegSetValueExW(key,L"Plus",0,REG_DWORD,reinterpret_cast<const BYTE*>(&value),sizeof(value));RegCloseKey(key);}}return 0;}if(w==VK_RETURN){detail=selected;fade=.35f;return 0;}if(w==VK_TAB){media=1-media;selected=0;}if(w==VK_LEFT)selected=(selected+5)%6;if(w==VK_RIGHT)selected=(selected+1)%6;return 0;
  }
  return DefWindowProcW(h,m,w,l);
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
+ DWORD value=0,bytes=sizeof(value);if(RegGetValueW(HKEY_CURRENT_USER,L"Software\\massPS5",L"Plus",RRF_RT_REG_DWORD,nullptr,&value,&bytes)==ERROR_SUCCESS)plusActive=value!=0;
  WNDCLASSW wc{};wc.hInstance=instance;wc.lpfnWndProc=proc;wc.lpszClassName=L"massPS5";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
  if(!RegisterClassW(&wc))return 1;
  HWND h=CreateWindowW(wc.lpszClassName,L"massPS5 - Interface Preview",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,720,nullptr,nullptr,instance,nullptr);
