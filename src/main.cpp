@@ -21,7 +21,7 @@ static int page=0, selected=0, media=0, control=0, profile=1;
 static bool center=false, full=false;
 static int detail=-1;
 static bool music=false;
-static void clickSound(){MessageBeep(MB_OK);}
+static void clickSound(){ wchar_t path[MAX_PATH]; DWORD n=GetModuleFileNameW(nullptr,path,MAX_PATH); if(!n||n>=MAX_PATH)return; wchar_t* slash=wcsrchr(path,L'\\'); if(!slash)return; const wchar_t* name=L"navigate.wav"; if((slash-path)+1+wcslen(name)>=MAX_PATH)return; wcscpy_s(slash+1,MAX_PATH-(slash-path)-1,name); if(GetFileAttributesW(path)!=INVALID_FILE_ATTRIBUTES)PlaySoundW(path,nullptr,SND_FILENAME|SND_ASYNC|SND_NODEFAULT); }
 static void audio(bool on){if(on==music)return;music=on;if(on)PlaySoundW(L"menu.wav",nullptr,SND_FILENAME|SND_ASYNC|SND_LOOP|SND_NODEFAULT);else PlaySoundW(nullptr,nullptr,0);}
 static RECT oldWindow{};
 static ULONGLONG started=0;
