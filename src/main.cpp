@@ -21,6 +21,7 @@ static int page=0, selected=0, media=0, control=0, profile=0;
 static bool center=false, full=false;
 static int detail=-1;
 static bool music=false;
+static void clickSound(){MessageBeep(MB_OK);}
 static void audio(bool on){if(on==music)return;music=on;if(on)PlaySoundW(L"menu.wav",nullptr,SND_FILENAME|SND_ASYNC|SND_LOOP|SND_NODEFAULT);else PlaySoundW(nullptr,nullptr,0);}
 static RECT oldWindow{};
 static ULONGLONG started=0;
@@ -84,9 +85,9 @@ static void draw(){
  if(page!=0||t<3||t>8){for(int i=0;i<260;i++){float x=fmodf(i*137.31f+t*(4+i%7),1280);float y=fmodf(i*71.13f+20*sinf(t*.3f+i),720);if(y<0)y+=720;color(.95f,.82f,.61f,.035f+.22f*(1+sinf(i+t))*.5f);circle(x,y,.5f+(i%7)*.45f);}
  for(int i=0;i<35;i++){color(.95f,.78f,.62f,.006f);circle(140,0,35+i*12);}}
  color(1,1,1);
- if(page==0){if(t>=3&&t<7){color(0,0,0);rect(0,0,1280,720);color(1,1,1,fminf(1,fminf(t-3,7-t)));label(L"massPS5",0,300,1280,100,62,true);}else if(t>=7&&t<8){label(L"Welcome to massPS5",0,340,1280,60,24,true);}}
+ if(page==0){if(t>=3&&t<7){color(0,0,0);rect(0,0,1280,720);color(1,1,1,fminf(1,fminf(t-3,7-t)));glyph(6,480,350,2.4f);label(L"PS5",530,300,300,100,72);}else if(t>=7&&t<8){label(L"Welcome to PS5",0,340,1280,60,24,true);}}
  else if(page==3){label(L"Press the PS button on your controller.",0,175,1280,50,25,true);ring(640,365,26);glyph(6,640,365,1.1f);label(L"Enter to continue",0,650,1280,40,18,true);}
- else {label(L"Welcome Back to massPS5",0,100,1280,65,32,true);color(.75f,.75f,.8f);label(L"Who's using this controller?",0,165,1280,40,23,true);
+ else {label(L"Welcome Back",0,100,1280,65,32,true);color(.75f,.75f,.8f);label(L"Who's using this controller?",0,165,1280,40,23,true);
  for(int i=0;i<2;i++){float x=535+i*210; color(.23f,.25f,.32f);circle(x,350,62);color(1,1,1);if(i==profile)ui->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(x,350),72,72),brush.Get(),2);glyph(7,x,350,2.5f);label(i?L"Guest":L"massPS5",x-90,430,180,40,22,true);}
  label(L"Enter  Select",0,655,1280,40,18,true);}
  }else{
@@ -123,6 +124,7 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  if(m==WM_DESTROY){audio(false);PostQuitMessage(0);return 0;}
  if(m==WM_SIZE&&swap&&w!=SIZE_MINIMIZED){resize(LOWORD(l),HIWORD(l));return 0;}
  if(m==WM_KEYDOWN){
+ if(w==VK_LEFT||w==VK_RIGHT||w==VK_RETURN||w==VK_TAB||w==VK_F2)clickSound();
  if(w==VK_F11){if(!full){GetWindowRect(h,&oldWindow);MONITORINFO mi{sizeof(MONITORINFO)};GetMonitorInfoW(MonitorFromWindow(h,MONITOR_DEFAULTTONEAREST),&mi);SetWindowLongPtrW(h,GWL_STYLE,WS_POPUP|WS_VISIBLE);SetWindowPos(h,HWND_TOP,mi.rcMonitor.left,mi.rcMonitor.top,mi.rcMonitor.right-mi.rcMonitor.left,mi.rcMonitor.bottom-mi.rcMonitor.top,SWP_FRAMECHANGED);}else{SetWindowLongPtrW(h,GWL_STYLE,WS_OVERLAPPEDWINDOW|WS_VISIBLE);SetWindowPos(h,nullptr,oldWindow.left,oldWindow.top,oldWindow.right-oldWindow.left,oldWindow.bottom-oldWindow.top,SWP_FRAMECHANGED|SWP_NOZORDER);}full=!full;return 0;}
  if(page==0){page=3;return 0;}if(page==3){if(w==VK_RETURN||w==VK_SPACE)page=1;return 0;}
  if(page==1){if(w==VK_LEFT||w==VK_RIGHT)profile=1-profile;if(w==VK_RETURN)page=2;if(w==VK_ESCAPE)DestroyWindow(h);return 0;}
