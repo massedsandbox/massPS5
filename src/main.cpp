@@ -143,7 +143,7 @@ static void draw(){
  if(!ui||!brush)return;
  auto sz=ui->GetSize();ui->BeginDraw();ui->SetTransform(D2D1::Matrix3x2F::Scale(sz.width/1280,sz.height/720));
  float t=float(GetTickCount64()-started)/1000;
- if(page==0&&t>12.0f)page=3;
+ if(page==0&&t>14.0f)page=3;
  audio(page==2&&soundEnabled);
  ULONGLONG now=GetTickCount64();float dt=lastFrame?fminf(.05f,float(now-lastFrame)/1000):.016f;lastFrame=now;
  if(lastPage!=page){fade=.65f;screenAnim=0;lastPage=page;} if(lastDetail!=detail){detailAnim=0;lastDetail=detail;} screenAnim=fminf(1,screenAnim+dt*2.8f);detailAnim=fminf(1,detailAnim+dt*3.2f);tabAnim+=(profileTab-tabAnim)*(1-expf(-dt*16));rowAnim+=(settingsRow-rowAnim)*(1-expf(-dt*18));mediaAnim+=(media-mediaAnim)*(1-expf(-dt*15));
@@ -156,10 +156,16 @@ static void draw(){
  if(page==2){gs[0].color=D2D1::ColorF(0.06f+hue*.018f,0.12f,0.23f);}
  if(SUCCEEDED(ui->CreateGradientStopCollection(gs,2,stops.GetAddressOf()))&&SUCCEEDED(ui->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0,0),D2D1::Point2F(1280,720)),stops.Get(),bg.GetAddressOf())))ui->FillRectangle(D2D1::RectF(0,0,1280,720),bg.Get());
  if(page!=2){
- if(page!=0||t<3||t>8){for(int i=0;i<260;i++){float x=fmodf(i*137.31f+t*(4+i%7),1280);float y=fmodf(i*71.13f+20*sinf(t*.3f+i),720);if(y<0)y+=720;color(.95f,.82f,.61f,.035f+.22f*(1+sinf(i+t))*.5f);circle(x,y,.5f+(i%7)*.45f);}
+ if(page!=0||t<3||t>=7){for(int i=0;i<260;i++){float x=fmodf(i*137.31f+t*(4+i%7),1280);float y=fmodf(i*71.13f+20*sinf(t*.3f+i),720);if(y<0)y+=720;color(.95f,.82f,.61f,.035f+.22f*(1+sinf(i+t))*.5f);circle(x,y,.5f+(i%7)*.45f);}
  for(int i=0;i<35;i++){color(.95f,.78f,.62f,.006f);circle(140,0,35+i*12);}}
  color(1,1,1);
- if(page==0){if(t>=3&&t<7){color(0,0,0);rect(0,0,1280,720);color(1,1,1,fminf(1,fminf(t-3,7-t)));psMark(640,350,2.0f);}else if(t>=7&&t<8){label(L"Welcome to PS5",0,340,1280,60,24,true);}}
+ if(page==0){if(t>=3&&t<7){color(0,0,0);rect(0,0,1280,720);color(1,1,1,fminf(1,fminf(t-3,7-t)));psMark(640,350,2.0f);}else if(t>=7&&t<11.5f){
+ float u=t-7;float in=fminf(1,u/1.25f),out=fminf(1,(4.5f-u)/1.1f);
+ float opacity=in*in*(3-2*in)*out*out*(3-2*out);
+ float y=337+12*powf(1-in,3);
+ color(0,0,0,.45f*opacity);rect(0,0,1280,720);
+ color(.96f,.97f,1,opacity);label(L"Welcome to PS5",0,y,1280,70,30,true);
+ }}
  else if(page==3){label(L"Press the PS button on your controller.",0,175,1280,50,25,true);ring(640,365,26);glyph(6,640,365,1.1f);label(L"Enter to continue",0,650,1280,40,18,true);}
  else if(page==4){color(.035f,.045f,.07f);rect(0,0,1280,720);color(1,1,1);label(L"Add User",100,90,1080,65,40);label(L"Enter a local user name",100,165,1080,50,25);color(.12f,.15f,.21f);rect(100,245,1080,75,8);color(.9f,.94f,1);outline(100,245,1080,75,8);label(draftName[0]?draftName:L"Type your name...",120,263,1040,50,28);color(.9f,.92f,.96f);rect(100,375,300,55,27);color(.05f,.07f,.1f);label(L"Create user",100,387,300,40,24,true);color(1,1,1);label(L"Enter  Confirm     Esc  Cancel     Backspace  Delete",100,620,1080,50,22);if(nameError){color(1,.45f,.4f);label(L"Enter a valid name or check local storage permissions.",100,455,1080,50,22);}}
  else {label(L"Welcome Back",0,100,1280,65,32,true);color(.75f,.75f,.8f);label(L"Who's using this controller?",0,165,1280,40,23,true);
