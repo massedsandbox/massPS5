@@ -18,7 +18,9 @@ static ComPtr<ID2D1SolidColorBrush> brush;
 static int page=0, selected=0, media=0, control=0, profile=0;
 static bool center=false;
 static ULONGLONG started=0;
-static float focus=0;
+static float focus=0, panel=0, fade=0, hue=0;
+static int lastPage=-1,lastSelected=-1,lastMedia=-1;
+static ULONGLONG lastFrame=0;
 static void color(float r,float g,float b,float a=1){brush->SetColor(D2D1::ColorF(r,g,b,a));}
 static void rect(float x,float y,float w,float h,float radius=0){ui->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x,y,x+w,y+h),radius,radius),brush.Get());}
 static void circle(float x,float y,float r){ui->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x,y),r,r),brush.Get());}
@@ -37,9 +39,15 @@ static void draw(){
  auto sz=ui->GetSize();ui->BeginDraw();ui->SetTransform(D2D1::Matrix3x2F::Scale(sz.width/1280,sz.height/720));
  float t=float(GetTickCount64()-started)/1000;
  if(page==0&&t>2.5f)page=1;
+ ULONGLONG now=GetTickCount64();float dt=lastFrame?fminf(.05f,float(now-lastFrame)/1000):.016f;lastFrame=now;
+ if(lastPage!=page){fade=1;lastPage=page;}
+ if(lastSelected!=selected||lastMedia!=media){lastSelected=selected;lastMedia=media;fade=fmaxf(fade,.32f);}
+ fade=fmaxf(0,fade-dt*2.8f);
+ panel+=(float(center)-panel)*(1-expf(-dt*13));
+ hue+=(selected-hue)*(1-expf(-dt*7));
  ComPtr<ID2D1GradientStopCollection> stops;ComPtr<ID2D1LinearGradientBrush> bg;
  D2D1_GRADIENT_STOP gs[]={{0,D2D1::ColorF(0.10f,0.10f,0.14f)},{1,D2D1::ColorF(0.015f,0.02f,0.045f)}};
- if(page==2){gs[0].color=D2D1::ColorF(0.06f+selected*.018f,0.12f,0.23f);}
+ if(page==2){gs[0].color=D2D1::ColorF(0.06f+hue*.018f,0.12f,0.23f);}
  if(SUCCEEDED(ui->CreateGradientStopCollection(gs,2,stops.GetAddressOf()))&&SUCCEEDED(ui->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0,0),D2D1::Point2F(1280,720)),stops.Get(),bg.GetAddressOf())))ui->FillRectangle(D2D1::RectF(0,0,1280,720),bg.Get());
  if(page<2){
  for(int i=0;i<130;i++){float x=fmodf(i*137.31f+t*(4+i%7),1280);float y=380+100*sinf(i*0.83f+x*.004f+t*.3f);color(.95f,.72f,.35f,.12f+.25f*(1+sinf(i+t))*.5f);circle(x,y,1+i%5);}
@@ -51,7 +59,7 @@ static void draw(){
  }else{
  color(1,1,1,media?.5f:1);label(L"Games",65,34,120,50,27);color(1,1,1,media?1:.5f);label(L"Media",180,34,120,50,27);
  color(1,1,1);label(L"\u2315     \u2699     \u25cf",960,32,190,50,27);SYSTEMTIME st;GetLocalTime(&st);wchar_t clock[16];wsprintfW(clock,L"%02u:%02u",st.wHour,st.wMinute);label(clock,1160,36,100,40,23);
- focus+=(selected-focus)*.18f;
+ focus+=(selected-focus)*(1-expf(-dt*15));
  for(int i=0;i<6;i++){float scale=1+.28f* (1-fminf(1,fabsf(i-focus)));float w=76*scale,x=65+i*106,y=100;
  color(.10f+i*.035f,.18f+i*.018f,.31f+i*.025f);rect(x,y,w,w,12);color(.9f,.94f,1);label(symbols[i],x,y+12,w,w,42,true);if(i==selected)outline(x-4,y-4,w+8,w+8,15);}
  color(1,1,1);label((media?apps:games)[selected],65+selected*106,210,400,40,22);
@@ -59,11 +67,12 @@ static void draw(){
  color(1,1,1);label((media?apps:games)[selected],65,345,1100,90,56);color(.75f,.8f,.9f);label(L"Discover your next experience",70,430,850,45,24);
  color(.9f,.92f,.96f);rect(70,505,220,52,26);color(.08f,.1f,.15f);label(L"Open",70,516,220,40,23,true);
  color(.8f,.85f,.95f);label(L"Tab  Games / Media     F2  Control Center     Esc  Switch user",65,665,1150,40,18);
- if(center){color(0,0,0,.68f);rect(0,0,1280,720);for(int i=0;i<3;i++){color(.13f,.15f,.2f);rect(65+i*265,305,245,250,14);color(1,1,1);label(i==0?L"Official news":i==1?L"Recent activity":L"Welcome",80+i*265,490,220,50,22);}
+ if(panel>.005f){color(0,0,0,.68f*panel);rect(0,0,1280,720);ui->SetTransform(D2D1::Matrix3x2F::Translation(0, (1-panel)*180)*D2D1::Matrix3x2F::Scale(sz.width/1280,sz.height/720));for(int i=0;i<3;i++){color(.13f,.15f,.2f);rect(65+i*265,305,245,250,14);color(1,1,1);label(i==0?L"Official news":i==1?L"Recent activity":L"Welcome",80+i*265,490,220,50,22);}
  color(.045f,.05f,.07f,.98f);rect(0,590,1280,130);
  for(int i=0;i<9;i++){float x=100+i*130;color(1,1,1);if(i==control){color(.27f,.3f,.38f);circle(x,635,28);color(1,1,1);}label(symbols[i%6],x-30,613,60,55,30,true);}
  label(controls[control],0,675,1280,40,20,true);}
  }
+ ui->SetTransform(D2D1::Matrix3x2F::Scale(sz.width/1280,sz.height/720));if(fade>0){color(0,0,0,fade*fade);rect(0,0,1280,720);}
  ui->EndDraw();
 }
 static bool resize(UINT w,UINT h){
