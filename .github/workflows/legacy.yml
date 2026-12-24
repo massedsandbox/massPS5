@@ -1,0 +1,26 @@
+name: massPS5 Legacy x86
+on:
+  push:
+    paths: ['src/legacy.cpp', '.github/workflows/legacy.yml']
+  workflow_dispatch:
+jobs:
+  legacy:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install legacy compiler
+        shell: pwsh
+        run: choco install mingw --version=8.1.0 --yes --no-progress
+      - name: Compile
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          $g = Get-ChildItem C:\tools,C:\ProgramData\chocolatey\lib\mingw -Filter g++.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (!$g) { throw 'Compiler not found' }
+          & $g.FullName -m32 -Os -static -D_WIN32_WINNT=0x0501 -DWINVER=0x0501 -mwindows -Wl,--major-subsystem-version,5,--minor-subsystem-version,1 src/legacy.cpp -lgdi32 -luser32 -o build/massPS5-XP.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item build/massPS5-XP.exe build/massPS5-Lite.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: massPS5-Legacy-x86
+          path: build/*.exe
