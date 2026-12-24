@@ -40,9 +40,28 @@ static void outline(float x,float y,float w,float h,float radius){ui->DrawRounde
 static void line(float x,float y,float a,float b,float w=2){ui->DrawLine(D2D1::Point2F(x,y),D2D1::Point2F(a,b),brush.Get(),w);}
 static void ring(float x,float y,float r){ui->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(x,y),r,r),brush.Get(),2);}
 static void psMark(float x,float y,float k){
- auto old=D2D1::Matrix3x2F::Identity();ui->GetTransform(&old);ui->SetTransform(D2D1::Matrix3x2F::Scale(k,k)*D2D1::Matrix3x2F::Translation(x,y)*old);
- color(1,1,1);rect(-4,-24,7,45);line(2,-22,15,-17,6);line(15,-17,15,-4,6);line(15,-4,7,-2,5);
- line(-9,1,-23,7,5);line(-23,7,-12,12,5);line(8,17,24,10,5);line(24,10,12,5,5);line(12,5,5,8,4);ui->SetTransform(old);
+ auto old=D2D1::Matrix3x2F::Identity();ui->GetTransform(&old);
+ auto aa=ui->GetAntialiasMode();ui->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+ ui->SetTransform(D2D1::Matrix3x2F::Scale(k,k)*D2D1::Matrix3x2F::Translation(x,y)*old);
+ color(1,1,1);
+ ComPtr<ID2D1PathGeometry> g;ComPtr<ID2D1GeometrySink> p;
+ if(SUCCEEDED(factory->CreatePathGeometry(g.GetAddressOf()))&&SUCCEEDED(g->Open(p.GetAddressOf()))){
+ p->BeginFigure(D2D1::Point2F(-5,-25),D2D1_FIGURE_BEGIN_FILLED);
+ p->AddBezier(D2D1::BezierSegment(D2D1::Point2F(16,-20),D2D1::Point2F(22,-17),D2D1::Point2F(22,-7)));
+ p->AddBezier(D2D1::BezierSegment(D2D1::Point2F(22,3),D2D1::Point2F(15,5),D2D1::Point2F(9,1)));
+ p->AddLine(D2D1::Point2F(9,-12));p->AddBezier(D2D1::BezierSegment(D2D1::Point2F(9,-16),D2D1::Point2F(4,-18),D2D1::Point2F(4,-13)));
+ p->AddLine(D2D1::Point2F(4,24));p->AddLine(D2D1::Point2F(-5,21));p->EndFigure(D2D1_FIGURE_END_CLOSED);
+ p->BeginFigure(D2D1::Point2F(-8,0),D2D1_FIGURE_BEGIN_FILLED);
+ p->AddBezier(D2D1::BezierSegment(D2D1::Point2F(-38,8),D2D1::Point2F(-37,13),D2D1::Point2F(-16,17)));
+ p->AddLine(D2D1::Point2F(-8,15));p->AddLine(D2D1::Point2F(-8,10));
+ p->AddBezier(D2D1::BezierSegment(D2D1::Point2F(-25,13),D2D1::Point2F(-28,9),D2D1::Point2F(-8,5)));p->EndFigure(D2D1_FIGURE_END_CLOSED);
+ p->BeginFigure(D2D1::Point2F(7,9),D2D1_FIGURE_BEGIN_FILLED);
+ p->AddBezier(D2D1::BezierSegment(D2D1::Point2F(28,1),D2D1::Point2F(43,10),D2D1::Point2F(27,17)));
+ p->AddLine(D2D1::Point2F(7,24));p->AddLine(D2D1::Point2F(7,18));
+ p->AddBezier(D2D1::BezierSegment(D2D1::Point2F(32,10),D2D1::Point2F(22,9),D2D1::Point2F(7,14)));p->EndFigure(D2D1_FIGURE_END_CLOSED);
+ if(SUCCEEDED(p->Close()))ui->FillGeometry(g.Get(),brush.Get());
+ }
+ ui->SetTransform(old);ui->SetAntialiasMode(aa);
 }
 static void glyph(int id,float x,float y,float scale=1){
  auto old=D2D1::Matrix3x2F::Identity();ui->GetTransform(&old);
