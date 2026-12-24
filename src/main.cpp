@@ -1,37 +1,107 @@
 #include <windows.h>
 #include <d3d11.h>
+#include <d2d1.h>
+#include <dwrite.h>
+#include <cmath>
+#pragma comment(lib,"d2d1.lib")
+#pragma comment(lib,"dwrite.lib")
 #include <wrl/client.h>
 using Microsoft::WRL::ComPtr;
 static ComPtr<ID3D11Device> device;
 static ComPtr<ID3D11DeviceContext> context;
 static ComPtr<IDXGISwapChain> swap;
 static ComPtr<ID3D11RenderTargetView> target;
+static ComPtr<ID2D1Factory> factory;
+static ComPtr<IDWriteFactory> fonts;
+static ComPtr<ID2D1RenderTarget> ui;
+static ComPtr<ID2D1SolidColorBrush> brush;
+static int page=0, selected=0, media=0, control=0, profile=0;
+static bool center=false;
+static ULONGLONG started=0;
+static float focus=0;
+static void color(float r,float g,float b,float a=1){brush->SetColor(D2D1::ColorF(r,g,b,a));}
+static void rect(float x,float y,float w,float h,float radius=0){ui->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x,y,x+w,y+h),radius,radius),brush.Get());}
+static void circle(float x,float y,float r){ui->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x,y),r,r),brush.Get());}
+static void label(const wchar_t* t,float x,float y,float w,float h,float size,bool middle=false){
+ ComPtr<IDWriteTextFormat> f;if(FAILED(fonts->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size,L"en-us",f.GetAddressOf())))return;
+ if(middle)f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+ ui->DrawText(t,(UINT32)wcslen(t),f.Get(),D2D1::RectF(x,y,x+w,y+h),brush.Get());
+}
+static void outline(float x,float y,float w,float h,float radius){ui->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x,y,x+w,y+h),radius,radius),brush.Get(),2);}
+static const wchar_t* games[]={L"massPS Store",L"Welcome",L"Neon Runner",L"Pixel Adventure",L"Media Gallery",L"Game Library"};
+static const wchar_t* symbols[]={L"\u25a3",L"\u2726",L"\u25b3",L"\u25c7",L"\u25a7",L"\u25a6"};
+static const wchar_t* apps[]={L"Media Home",L"Music",L"Video",L"Gallery",L"Library",L"Settings"};
+static const wchar_t* controls[]={L"Home",L"Switcher",L"Notifications",L"Game Base",L"Music",L"Sound",L"Accessories",L"Profile",L"Power"};
+static void draw(){
+ if(!ui||!brush)return;
+ auto sz=ui->GetSize();ui->BeginDraw();ui->SetTransform(D2D1::Matrix3x2F::Scale(sz.width/1280,sz.height/720));
+ float t=float(GetTickCount64()-started)/1000;
+ if(page==0&&t>2.5f)page=1;
+ ComPtr<ID2D1GradientStopCollection> stops;ComPtr<ID2D1LinearGradientBrush> bg;
+ D2D1_GRADIENT_STOP gs[]={{0,D2D1::ColorF(0.10f,0.10f,0.14f)},{1,D2D1::ColorF(0.015f,0.02f,0.045f)}};
+ if(page==2){gs[0].color=D2D1::ColorF(0.06f+selected*.018f,0.12f,0.23f);}
+ if(SUCCEEDED(ui->CreateGradientStopCollection(gs,2,stops.GetAddressOf()))&&SUCCEEDED(ui->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0,0),D2D1::Point2F(1280,720)),stops.Get(),bg.GetAddressOf())))ui->FillRectangle(D2D1::RectF(0,0,1280,720),bg.Get());
+ if(page<2){
+ for(int i=0;i<130;i++){float x=fmodf(i*137.31f+t*(4+i%7),1280);float y=380+100*sinf(i*0.83f+x*.004f+t*.3f);color(.95f,.72f,.35f,.12f+.25f*(1+sinf(i+t))*.5f);circle(x,y,1+i%5);}
+ color(1,1,1);
+ if(page==0){label(L"massPS5",0,300,1280,100,62,true);}
+ else {label(L"Welcome Back",0,100,1280,65,42,true);color(.75f,.75f,.8f);label(L"Who's using this controller?",0,165,1280,40,23,true);
+ for(int i=0;i<2;i++){float x=535+i*210; color(.23f,.25f,.32f);circle(x,350,62);color(1,1,1);if(i==profile)ui->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(x,350),72,72),brush.Get(),2);label(i?L"G":L"M",x-60,310,120,80,50,true);label(i?L"Guest":L"massPS5",x-90,430,180,40,22,true);}
+ label(L"Enter  Select",0,655,1280,40,18,true);}
+ }else{
+ color(1,1,1,media?.5f:1);label(L"Games",65,34,120,50,27);color(1,1,1,media?1:.5f);label(L"Media",180,34,120,50,27);
+ color(1,1,1);label(L"\u2315     \u2699     \u25cf",960,32,190,50,27);SYSTEMTIME st;GetLocalTime(&st);wchar_t clock[16];wsprintfW(clock,L"%02u:%02u",st.wHour,st.wMinute);label(clock,1160,36,100,40,23);
+ focus+=(selected-focus)*.18f;
+ for(int i=0;i<6;i++){float scale=1+.28f* (1-fminf(1,fabsf(i-focus)));float w=76*scale,x=65+i*106,y=100;
+ color(.10f+i*.035f,.18f+i*.018f,.31f+i*.025f);rect(x,y,w,w,12);color(.9f,.94f,1);label(symbols[i],x,y+12,w,w,42,true);if(i==selected)outline(x-4,y-4,w+8,w+8,15);}
+ color(1,1,1);label((media?apps:games)[selected],65+selected*106,210,400,40,22);
+ for(int i=0;i<6;i++){color(.35f,.52f,.85f,.035f);circle(960,390,100+i*42);}
+ color(1,1,1);label((media?apps:games)[selected],65,345,1100,90,56);color(.75f,.8f,.9f);label(L"Discover your next experience",70,430,850,45,24);
+ color(.9f,.92f,.96f);rect(70,505,220,52,26);color(.08f,.1f,.15f);label(L"Open",70,516,220,40,23,true);
+ color(.8f,.85f,.95f);label(L"Tab  Games / Media     F2  Control Center     Esc  Switch user",65,665,1150,40,18);
+ if(center){color(0,0,0,.68f);rect(0,0,1280,720);for(int i=0;i<3;i++){color(.13f,.15f,.2f);rect(65+i*265,305,245,250,14);color(1,1,1);label(i==0?L"Official news":i==1?L"Recent activity":L"Welcome",80+i*265,490,220,50,22);}
+ color(.045f,.05f,.07f,.98f);rect(0,590,1280,130);
+ for(int i=0;i<9;i++){float x=100+i*130;color(1,1,1);if(i==control){color(.27f,.3f,.38f);circle(x,635,28);color(1,1,1);}label(symbols[i%6],x-30,613,60,55,30,true);}
+ label(controls[control],0,675,1280,40,20,true);}
+ }
+ ui->EndDraw();
+}
 static bool resize(UINT w,UINT h){
  if(!swap||!w||!h)return false;
- context->OMSetRenderTargets(0,nullptr,nullptr);target.Reset();
+ brush.Reset();ui.Reset();context->OMSetRenderTargets(0,nullptr,nullptr);target.Reset();
  if(FAILED(swap->ResizeBuffers(0,w,h,DXGI_FORMAT_UNKNOWN,0)))return false;
  ComPtr<ID3D11Texture2D> buffer;
- return SUCCEEDED(swap->GetBuffer(0,IID_PPV_ARGS(buffer.GetAddressOf())))&&SUCCEEDED(device->CreateRenderTargetView(buffer.Get(),nullptr,target.GetAddressOf()));
+ if(FAILED(swap->GetBuffer(0,IID_PPV_ARGS(buffer.GetAddressOf())))||FAILED(device->CreateRenderTargetView(buffer.Get(),nullptr,target.GetAddressOf())))return false;
+ ComPtr<IDXGISurface> surface;if(FAILED(buffer.As(&surface)))return false;
+ auto props=D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE),96,96);
+ return SUCCEEDED(factory->CreateDxgiSurfaceRenderTarget(surface.Get(),&props,ui.GetAddressOf()))&&SUCCEEDED(ui->CreateSolidColorBrush(D2D1::ColorF(1,1,1),brush.GetAddressOf()));
 }
 static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  if(m==WM_DESTROY){PostQuitMessage(0);return 0;}
  if(m==WM_SIZE&&swap&&w!=SIZE_MINIMIZED){resize(LOWORD(l),HIWORD(l));return 0;}
- if(m==WM_KEYDOWN&&w==VK_ESCAPE){DestroyWindow(h);return 0;}
+ if(m==WM_KEYDOWN){
+ if(page==0){page=1;return 0;}
+ if(page==1){if(w==VK_LEFT||w==VK_RIGHT)profile=1-profile;if(w==VK_RETURN)page=2;if(w==VK_ESCAPE)DestroyWindow(h);return 0;}
+ if(w==VK_F2){center=!center;return 0;}
+ if(w==VK_ESCAPE){if(center)center=false;else page=1;return 0;}
+ if(center){if(w==VK_LEFT)control=(control+8)%9;if(w==VK_RIGHT)control=(control+1)%9;if(w==VK_RETURN){if(control==8)DestroyWindow(h);else if(control==7){page=1;center=false;}else if(control==0)center=false;}return 0;}
+ if(w==VK_TAB){media=1-media;selected=0;}if(w==VK_LEFT)selected=(selected+5)%6;if(w==VK_RIGHT)selected=(selected+1)%6;return 0;
+ }
  return DefWindowProcW(h,m,w,l);
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
  WNDCLASSW wc{};wc.hInstance=instance;wc.lpfnWndProc=proc;wc.lpszClassName=L"massPS5";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
  if(!RegisterClassW(&wc))return 1;
- HWND h=CreateWindowW(wc.lpszClassName,L"massPS5 - Renderer Preview",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,720,nullptr,nullptr,instance,nullptr);
+ HWND h=CreateWindowW(wc.lpszClassName,L"massPS5 - Interface Preview",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,720,nullptr,nullptr,instance,nullptr);
  if(!h)return 1;
- DXGI_SWAP_CHAIN_DESC sd{};sd.BufferCount=2;sd.BufferDesc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;sd.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;sd.OutputWindow=h;sd.SampleDesc.Count=1;sd.Windowed=TRUE;sd.SwapEffect=DXGI_SWAP_EFFECT_DISCARD;
+ DXGI_SWAP_CHAIN_DESC sd{};sd.BufferCount=2;sd.BufferDesc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;sd.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;sd.OutputWindow=h;sd.SampleDesc.Count=1;sd.Windowed=TRUE;sd.SwapEffect=DXGI_SWAP_EFFECT_DISCARD;
  HRESULT hr=D3D11CreateDeviceAndSwapChain(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&sd,swap.GetAddressOf(),device.GetAddressOf(),nullptr,context.GetAddressOf());
  if(FAILED(hr)){MessageBoxW(h,L"Direct3D initialization failed.",L"massPS5",MB_ICONERROR);return 1;}
- RECT r{};GetClientRect(h,&r);if(!resize(r.right,r.bottom))return 1;
+ if(FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf()))||FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),reinterpret_cast<IUnknown**>(fonts.GetAddressOf()))))return 1;started=GetTickCount64();\n RECT r{};GetClientRect(h,&r);if(!resize(r.right,r.bottom))return 1;
  ShowWindow(h,show);MSG msg{};
  for(;;){while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){if(msg.message==WM_QUIT)return 0;TranslateMessage(&msg);DispatchMessageW(&msg);}
  if(IsIconic(h)||!target){Sleep(50);continue;}
  const float color[]={0.025f,0.035f,0.065f,1};context->ClearRenderTargetView(target.Get(),color);
- hr=swap->Present(1,0);if(FAILED(hr))return 1;if(hr==DXGI_STATUS_OCCLUDED)Sleep(50);
+ draw();hr=swap->Present(1,0);if(FAILED(hr))return 1;if(hr==DXGI_STATUS_OCCLUDED)Sleep(50);
  }
 }
