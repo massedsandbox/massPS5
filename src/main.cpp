@@ -60,7 +60,7 @@ static void audio(bool on){
 static RECT oldWindow{};
 static ULONGLONG started=0;
 static float focus=0, panel=0, fade=0, hue=0;
-static int lastPage=-1,lastSelected=-1,lastMedia=-1;
+static int lastPage=-1,lastSelected=-1,lastMedia=-1,lastDetail=-1; static float detailAnim=1,screenAnim=1,tabAnim=0,rowAnim=0,mediaAnim=0;
 static ULONGLONG lastFrame=0;
 static void color(float r,float g,float b,float a=1){brush->SetColor(D2D1::ColorF(r,g,b,a));}
 static void rect(float x,float y,float w,float h,float radius=0){ui->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x,y,x+w,y+h),radius,radius),brush.Get());}
@@ -146,7 +146,7 @@ static void draw(){
  if(page==0&&t>12.0f)page=3;
  audio(page==2&&soundEnabled);
  ULONGLONG now=GetTickCount64();float dt=lastFrame?fminf(.05f,float(now-lastFrame)/1000):.016f;lastFrame=now;
- if(lastPage!=page){fade=1;lastPage=page;}
+ if(lastPage!=page){fade=.65f;screenAnim=0;lastPage=page;} if(lastDetail!=detail){detailAnim=0;lastDetail=detail;} screenAnim=fminf(1,screenAnim+dt*2.8f);detailAnim=fminf(1,detailAnim+dt*3.2f);tabAnim+=(profileTab-tabAnim)*(1-expf(-dt*16));rowAnim+=(settingsRow-rowAnim)*(1-expf(-dt*18));mediaAnim+=(media-mediaAnim)*(1-expf(-dt*15));
  if(lastSelected!=selected||lastMedia!=media){lastSelected=selected;lastMedia=media;fade=fmaxf(fade,.12f);}
  fade=fmaxf(0,fade-dt*2.8f);
  panel+=(float(center)-panel)*(1-expf(-dt*13));
@@ -166,7 +166,7 @@ static void draw(){
  for(int i=0;i<(extraUser?3:2);i++){float x=535+i*210-(extraUser?105:0); color(.23f,.25f,.32f);circle(x,350,62);color(1,1,1);if(i==profile)ui->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(x,350),72,72),brush.Get(),2);if(i==0){line(x-15,350,x+15,350,3);line(x,335,x,365,3);}else glyph(7,x,350,2.5f);label(i==0?L"Add User":i==1?L"massPS5":userName,x-90,430,180,40,22,true);}
  label(L"Enter  Select",0,655,1280,40,18,true);}
  }else{
- color(1,1,1,media?.5f:1);label(L"Games",65,34,120,50,27);color(1,1,1,media?1:.5f);label(L"Media",180,34,120,50,27);
+ color(1,1,1,media?.5f:1);label(L"Games",65,34,120,50,27);color(1,1,1,media?1:.5f);label(L"Media",180,34,120,50,27);color(1,1,1);rect(65+115*mediaAnim,70,78,2,1);
  color(1,1,1);glyph(9,974,49,.8f);glyph(10,1030,49,.8f);glyph(7,1086,49,.8f);if(topFocus>=0)ring(974+topFocus*56,49,22);SYSTEMTIME st;GetLocalTime(&st);wchar_t clock[16];wsprintfW(clock,L"%02u:%02u",st.wHour,st.wMinute);label(clock,1160,36,100,40,23);
  focus+=(selected-focus)*(1-expf(-dt*15));
  for(int i=0;i<(media?6:11);i++){float scale=1+.28f* (1-fminf(1,fabsf(i-focus)));float w=74+48*(scale-1)/.28f,x=32+i*76+48*fminf(1,fmaxf(0,i-focus)),y=90;
@@ -177,15 +177,15 @@ static void draw(){
  color(1,1,1);label((media?apps:games)[selected],65,345,1100,90,56);color(.75f,.8f,.9f);label(selected==0?L"Discover":L"Activities",70,430,850,45,24);
  color(.9f,.92f,.96f);rect(70,505,220,52,26);color(.08f,.1f,.15f);label(L"Open",70,516,220,40,23,true);
  color(.8f,.85f,.95f);label(L"Tab  Games / Media     F2  Control Center     Esc  Switch user",65,665,1150,40,18);
- if(detail>=0){color(.025f,.035f,.06f,1);rect(0,0,1280,720);color(1,1,1);label(detail==20?L"Profile":detail==21?L"Settings":detail==22?L"Search":(media?apps:games)[detail],65,75,1150,80,48);color(.7f,.75f,.85f);if(detail==6&&!media){color(1,.78f,.12f);glyph(14,110,240,2);color(1,1,1);label(plusActive?L"Membership active":L"Free membership",165,210,1000,65,36);label(L"Local simulation - no Sony account or payment",165,285,1000,45,23);color(.9f,.92f,.96f);rect(165,370,420,60,30);color(.05f,.07f,.1f);label(plusActive?L"Activated":L"Activate for free",165,382,420,45,24,true);}else if(detail==20){color(.16f,.32f,.55f);circle(130,230,58);color(1,1,1);glyph(7,130,230,2.5f);label(profile==2?userName:L"massPS5",215,185,900,65,38);color(.65f,.8f,.7f);label(L"Local user",215,245,900,40,22);if(plusActive){color(1,.78f,.12f);glyph(14,420,260,.6f);}const wchar_t* tabs[]={L"Overview",L"Games",L"Friends",L"Shared"};for(int i=0;i<4;i++){color(1,1,1,i==profileTab?1:.55f);label(tabs[i],65+i*170,330,160,45,24);if(i==profileTab)rect(65+i*170,375,130,2);}color(1,1,1);const wchar_t* info[]={L"About me",L"Game library",L"Friends",L"Media gallery"};label(info[profileTab],65,420,1000,50,30);color(.7f,.75f,.85f);label(profileTab==0?L"Local massPS5 profile":profileTab==1?L"No game activity recorded":profileTab==2?L"No friends added":L"No shared media",65,485,1100,50,24);}
- else if(detail==21){const wchar_t* rows[]={L"Users and Accounts",L"Sound",L"Screen and Video",L"System",L"Storage",L"Accessories",L"Network",L"Notifications"};const int icons[]={7,5,16,10,12,6,3,2};for(int i=0;i<8;i++){float y=145+i*59;if(i==settingsRow){color(.25f,.28f,.34f);rect(65,y,1100,54,6);color(.8f,.85f,.92f);outline(65,y,1100,54,6);}color(1,1,1);glyph(icons[i],100,y+27,.8f);label(rows[i],140,y+10,700,45,24);label(i==0?L"Manage":i==1?(soundEnabled?L"On":L"Off"):i==2?(full?L"Fullscreen":L"Windowed"):i==3?L"massPS5":L"Unavailable",850,y+12,280,40,20);}}
- else if(detail==22)label(L"Search is not available offline.",65,180,1100,60,25);else label(L"This section is in development.",65,180,1100,60,25);label(L"Esc  Back",65,660,1100,40,20);}
+ if(detail>=0){color(.025f,.035f,.06f,1);rect(0,0,1280,720);float offset=36*powf(1-detailAnim,3);ui->SetTransform(D2D1::Matrix3x2F::Translation(offset,0)*D2D1::Matrix3x2F::Scale(sz.width/1280,sz.height/720));color(1,1,1);label(detail==20?L"Profile":detail==21?L"Settings":detail==22?L"Search":(media?apps:games)[detail],65,75,1150,80,48);color(.7f,.75f,.85f);if(detail==6&&!media){color(1,.78f,.12f);glyph(14,110,240,2);color(1,1,1);label(plusActive?L"Membership active":L"Free membership",165,210,1000,65,36);label(L"Local simulation - no Sony account or payment",165,285,1000,45,23);color(.9f,.92f,.96f);rect(165,370,420,60,30);color(.05f,.07f,.1f);label(plusActive?L"Activated":L"Activate for free",165,382,420,45,24,true);}else if(detail==20){color(.16f,.32f,.55f);circle(130,230,58);color(1,1,1);glyph(7,130,230,2.5f);label(profile==2?userName:L"massPS5",215,185,900,65,38);color(.65f,.8f,.7f);label(L"Local user",215,245,900,40,22);if(plusActive){color(1,.78f,.12f);glyph(14,420,260,.6f);}const wchar_t* tabs[]={L"Overview",L"Games",L"Friends",L"Shared"};for(int i=0;i<4;i++){color(1,1,1,i==profileTab?1:.55f);label(tabs[i],65+i*170,330,160,45,24);}color(1,1,1);rect(65+tabAnim*170,369,104-32*fmaxf(0,1-fabsf(tabAnim-1)),2,1);color(1,1,1);const wchar_t* info[]={L"About me",L"Game library",L"Friends",L"Media gallery"};label(info[profileTab],65,420,1000,50,30);color(.7f,.75f,.85f);label(profileTab==0?L"Local massPS5 profile":profileTab==1?L"No game activity recorded":profileTab==2?L"No friends added":L"No shared media",65,485,1100,50,24);}
+ else if(detail==21){const wchar_t* rows[]={L"Users and Accounts",L"Sound",L"Screen and Video",L"System",L"Storage",L"Accessories",L"Network",L"Notifications"};const int icons[]={7,5,16,10,12,6,3,2};color(.25f,.28f,.34f);rect(65,145+rowAnim*59,1100,54,6);color(.8f,.85f,.92f);outline(65,145+rowAnim*59,1100,54,6);for(int i=0;i<8;i++){float y=145+i*59;color(1,1,1);glyph(icons[i],100,y+27,.8f);label(rows[i],140,y+10,700,45,24);label(i==0?L"Manage":i==1?(soundEnabled?L"On":L"Off"):i==2?(full?L"Fullscreen":L"Windowed"):i==3?L"massPS5":L"Unavailable",850,y+12,280,40,20);}}
+ else if(detail==22)label(L"Search is not available offline.",65,180,1100,60,25);else label(L"This section is in development.",65,180,1100,60,25);label(L"Esc  Back",65,660,1100,40,20);ui->SetTransform(D2D1::Matrix3x2F::Scale(sz.width/1280,sz.height/720));color(.025f,.035f,.06f,powf(1-detailAnim,2));rect(0,0,1280,720);}
  if(panel>.005f){color(0,0,0,.68f*panel);rect(0,0,1280,720);ui->SetTransform(D2D1::Matrix3x2F::Translation(0, (1-panel)*180)*D2D1::Matrix3x2F::Scale(sz.width/1280,sz.height/720));for(int i=0;i<3;i++){color(.13f,.15f,.2f);rect(65+i*265,305,245,250,14);color(1,1,1);label(i==0?L"Official news":i==1?L"Recent activity":L"Welcome",80+i*265,490,220,50,22);}
  color(.045f,.05f,.07f,.98f);rect(0,590,1280,130);
  for(int i=0;i<9;i++){float x=100+i*130;color(1,1,1);if(i==control){color(.27f,.3f,.38f);circle(x,635,28);color(1,1,1);}glyph(i,x,635,1.15f);}
  label(controls[control],0,675,1280,40,20,true);}
  }
- ui->SetTransform(D2D1::Matrix3x2F::Scale(sz.width/1280,sz.height/720));if(fade>0){color(0,0,0,fade*fade);rect(0,0,1280,720);}
+ ui->SetTransform(D2D1::Matrix3x2F::Scale(sz.width/1280,sz.height/720));if(fade>0||screenAnim<1){color(0,0,0,fmaxf(fade*fade,powf(1-screenAnim,2)));rect(0,0,1280,720);}
  ui->EndDraw();
 }
 static bool resize(UINT w,UINT h){
