@@ -23,7 +23,7 @@ static ComPtr<ID2D1SolidColorBrush> brush;
 static int page=0, selected=0, media=0, control=0, profile=1;
 static bool center=false, full=false;
 static int detail=-1;
-static bool music=false;
+static bool music=false; static MCIDEVICEID musicDevice=0;
 static bool plusActive=false, soundEnabled=true; static int topFocus=-1, settingsRow=0, profileTab=0; static wchar_t userName[64]=L"massPS5"; static bool extraUser=false; static wchar_t draftName[64]={}; static bool nameError=false;
 static void clickSound(WPARAM key){
  if(!soundEnabled)return;
@@ -33,7 +33,14 @@ static void clickSound(WPARAM key){
  for(int i=0;i<9600;i++){float t=i/48000.f;float f=j==0?720.f:j==1?940.f:480.f;float env=fminf(1,t/.008f)*expf(-t*(j==0?42.f:22.f));v.pcm[i]=(short)(2300*env*(sinf(6.2831853f*f*t)+.27f*sinf(6.2831853f*f*1.5f*t)));}}ready=true;}
  int j=key==VK_RETURN?1:key==VK_ESCAPE?2:0;PlaySoundW(reinterpret_cast<LPCWSTR>(&tones[j]),nullptr,SND_MEMORY|SND_ASYNC|SND_NODEFAULT);
 }
-static void audio(bool on){if(on==music)return;music=on;if(on)PlaySoundW(L"menu.wav",nullptr,SND_FILENAME|SND_ASYNC|SND_LOOP|SND_NODEFAULT);else PlaySoundW(nullptr,nullptr,0);}
+static void audio(bool on){
+ if(on==music)return;music=on;
+ if(!on){mciSendStringW(L"close masspsmusic",nullptr,0,nullptr);return;}
+ wchar_t path[MAX_PATH],cmd[MAX_PATH+80];DWORD n=GetModuleFileNameW(nullptr,path,MAX_PATH);if(!n||n>=MAX_PATH)return;auto slash=wcsrchr(path,L'\\');if(!slash||slash-path+10>=MAX_PATH)return;wcscpy_s(slash+1,MAX_PATH-(slash-path)-1,L"menu.wav");
+ if(GetFileAttributesW(path)==INVALID_FILE_ATTRIBUTES)return;
+ swprintf_s(cmd,L"open \"%s\" type waveaudio alias masspsmusic",path);
+ if(!mciSendStringW(cmd,nullptr,0,nullptr))mciSendStringW(L"play masspsmusic repeat",nullptr,0,nullptr);
+}
 static RECT oldWindow{};
 static ULONGLONG started=0;
 static float focus=0, panel=0, fade=0, hue=0;
@@ -121,7 +128,7 @@ static void draw(){
  auto sz=ui->GetSize();ui->BeginDraw();ui->SetTransform(D2D1::Matrix3x2F::Scale(sz.width/1280,sz.height/720));
  float t=float(GetTickCount64()-started)/1000;
  if(page==0&&t>12.0f)page=3;
- audio(page==2);
+ audio(page==2&&soundEnabled);
  ULONGLONG now=GetTickCount64();float dt=lastFrame?fminf(.05f,float(now-lastFrame)/1000):.016f;lastFrame=now;
  if(lastPage!=page){fade=1;lastPage=page;}
  if(lastSelected!=selected||lastMedia!=media){lastSelected=selected;lastMedia=media;fade=fmaxf(fade,.12f);}
@@ -185,21 +192,22 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  if(w==VK_LEFT||w==VK_RIGHT||w==VK_RETURN||w==VK_TAB||w==VK_F2||w==VK_ESCAPE)clickSound(w);
  if(w==VK_F11){if(!full){GetWindowRect(h,&oldWindow);MONITORINFO mi{sizeof(MONITORINFO)};GetMonitorInfoW(MonitorFromWindow(h,MONITOR_DEFAULTTONEAREST),&mi);SetWindowLongPtrW(h,GWL_STYLE,WS_POPUP|WS_VISIBLE);SetWindowPos(h,HWND_TOP,mi.rcMonitor.left,mi.rcMonitor.top,mi.rcMonitor.right-mi.rcMonitor.left,mi.rcMonitor.bottom-mi.rcMonitor.top,SWP_FRAMECHANGED);}else{SetWindowLongPtrW(h,GWL_STYLE,WS_OVERLAPPEDWINDOW|WS_VISIBLE);SetWindowPos(h,nullptr,oldWindow.left,oldWindow.top,oldWindow.right-oldWindow.left,oldWindow.bottom-oldWindow.top,SWP_FRAMECHANGED|SWP_NOZORDER);}full=!full;return 0;}
  if(page==0){page=3;return 0;}if(page==3){if(w==VK_RETURN||w==VK_SPACE)page=1;return 0;}
- if(page==1){int count=extraUser?3:2;if(w==VK_LEFT)profile=(profile+count-1)%count;if(w==VK_RIGHT)profile=(profile+1)%count;if(w==VK_RETURN){if(profile==0){page=4;draftName[0]=0;nameError=false;SetFocus(h);}else page=2;}if(w==VK_ESCAPE)DestroyWindow(h);return 0;}
+ if(page==1){int count=extraUser?3:2;if(w==VK_LEFT)profile=(profile+count-1)%count;if(w==VK_RIGHT)profile=(profile+1)%count;if(w==VK_RETURN){detail=-1;center=false;topFocus=-1;if(profile==0){page=4;draftName[0]=0;nameError=false;SetFocus(h);}else page=2;}if(w==VK_ESCAPE)DestroyWindow(h);return 0;}
  if(w==VK_F2){center=!center;return 0;}
- if(w==VK_ESCAPE){if(center)center=false;else if(detail>=0){detail=-1;fade=.35f;}else page=1;return 0;}
+ if(w==VK_ESCAPE){if(center)center=false;else if(detail>=0){detail=-1;fade=.35f;}else {page=1;topFocus=-1;detail=-1;center=false;}return 0;}
  if(center){if(w==VK_LEFT)control=(control+8)%9;if(w==VK_RIGHT)control=(control+1)%9;if(w==VK_RETURN){if(control==8)DestroyWindow(h);else if(control==7){detail=20;center=false;}else if(control==0)center=false;}return 0;}
- if(detail>=0){if(detail==20){if(w==VK_LEFT)profileTab=(profileTab+3)%4;if(w==VK_RIGHT)profileTab=(profileTab+1)%4;return 0;}if(detail==21){if(w==VK_UP)settingsRow=(settingsRow+7)%8;if(w==VK_DOWN)settingsRow=(settingsRow+1)%8;if(w==VK_RETURN){if(settingsRow==1)soundEnabled=!soundEnabled;if(settingsRow==2)SendMessageW(h,WM_KEYDOWN,VK_F11,0);if(settingsRow==0){detail=-1;page=1;}}return 0;}if(detail==6&&!media&&w==VK_RETURN){plusActive=true;HKEY key;if(RegCreateKeyExW(HKEY_CURRENT_USER,L"Software\\massPS5",0,nullptr,0,KEY_SET_VALUE,nullptr,&key,nullptr)==ERROR_SUCCESS){DWORD value=1;RegSetValueExW(key,L"Plus",0,REG_DWORD,reinterpret_cast<const BYTE*>(&value),sizeof(value));RegCloseKey(key);}}return 0;}if(w==VK_UP){topFocus=0;return 0;}if(w==VK_DOWN){topFocus=-1;return 0;}if(topFocus>=0){if(w==VK_LEFT)topFocus=(topFocus+2)%3;if(w==VK_RIGHT)topFocus=(topFocus+1)%3;if(w==VK_RETURN){detail=topFocus==0?22:topFocus==1?21:20;topFocus=-1;}return 0;}if(w==VK_RETURN){detail=selected;fade=.35f;return 0;}if(w==VK_TAB){media=1-media;selected=0;}if(w==VK_LEFT)selected=(selected+(media?5:10))%(media?6:11);if(w==VK_RIGHT)selected=(selected+1)%(media?6:11);return 0;
+ if(detail>=0){if(detail==20){if(w==VK_LEFT)profileTab=(profileTab+3)%4;if(w==VK_RIGHT)profileTab=(profileTab+1)%4;return 0;}if(detail==21){if(w==VK_UP)settingsRow=(settingsRow+7)%8;if(w==VK_DOWN)settingsRow=(settingsRow+1)%8;if(w==VK_RETURN){if(settingsRow==1){soundEnabled=!soundEnabled;HKEY k;if(RegCreateKeyExW(HKEY_CURRENT_USER,L"Software\\massPS5",0,nullptr,0,KEY_SET_VALUE,nullptr,&k,nullptr)==ERROR_SUCCESS){DWORD v=soundEnabled;RegSetValueExW(k,L"Sound",0,REG_DWORD,reinterpret_cast<const BYTE*>(&v),sizeof(v));RegCloseKey(k);}}if(settingsRow==2)SendMessageW(h,WM_KEYDOWN,VK_F11,0);if(settingsRow==0){detail=-1;page=1;}}return 0;}if(detail==6&&!media&&w==VK_RETURN){plusActive=true;HKEY key;if(RegCreateKeyExW(HKEY_CURRENT_USER,L"Software\\massPS5",0,nullptr,0,KEY_SET_VALUE,nullptr,&key,nullptr)==ERROR_SUCCESS){DWORD value=1;RegSetValueExW(key,L"Plus",0,REG_DWORD,reinterpret_cast<const BYTE*>(&value),sizeof(value));RegCloseKey(key);}}return 0;}if(w==VK_UP){if(topFocus<0)topFocus=0;return 0;}if(w==VK_DOWN){topFocus=-1;return 0;}if(topFocus>=0){if(w==VK_LEFT)topFocus=(topFocus+2)%3;if(w==VK_RIGHT)topFocus=(topFocus+1)%3;if(w==VK_RETURN){detail=topFocus==0?22:topFocus==1?21:20;topFocus=-1;}return 0;}if(w==VK_RETURN){detail=selected;fade=.35f;return 0;}if(w==VK_TAB){media=1-media;selected=0;focus=0;topFocus=-1;}if(w==VK_LEFT)selected=(selected+(media?5:10))%(media?6:11);if(w==VK_RIGHT)selected=(selected+1)%(media?6:11);return 0;
  }
  return DefWindowProcW(h,m,w,l);
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
  DWORD value=0,bytes=sizeof(value);if(RegGetValueW(HKEY_CURRENT_USER,L"Software\\massPS5",L"Plus",RRF_RT_REG_DWORD,nullptr,&value,&bytes)==ERROR_SUCCESS)plusActive=value!=0;
  DWORD userBytes=sizeof(userName);if(RegGetValueW(HKEY_CURRENT_USER,L"Software\\massPS5",L"UserName",RRF_RT_REG_SZ,nullptr,userName,&userBytes)==ERROR_SUCCESS&&userName[0])extraUser=true;
- WNDCLASSW wc{};wc.hInstance=instance;wc.lpfnWndProc=proc;wc.lpszClassName=L"massPS5";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
+ DWORD soundValue=1,soundBytes=sizeof(soundValue);if(RegGetValueW(HKEY_CURRENT_USER,L"Software\\massPS5",L"Sound",RRF_RT_REG_DWORD,nullptr,&soundValue,&soundBytes)==ERROR_SUCCESS)soundEnabled=soundValue!=0;
+ WNDCLASSW wc{};wc.hInstance=instance;wc.lpfnWndProc=proc;wc.lpszClassName=L"massPS5";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));
  if(!RegisterClassW(&wc))return 1;
  HWND h=CreateWindowW(wc.lpszClassName,L"massPS5 - Interface Preview",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,720,nullptr,nullptr,instance,nullptr);
- if(!h)return 1;
+ if(!h)return 1;SendMessageW(h,WM_SETICON,ICON_SMALL,(LPARAM)LoadIconW(instance,MAKEINTRESOURCEW(101)));
  DXGI_SWAP_CHAIN_DESC sd{};sd.BufferCount=2;sd.BufferDesc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;sd.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;sd.OutputWindow=h;sd.SampleDesc.Count=1;sd.Windowed=TRUE;sd.SwapEffect=DXGI_SWAP_EFFECT_DISCARD;
  HRESULT hr=D3D11CreateDeviceAndSwapChain(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&sd,swap.GetAddressOf(),device.GetAddressOf(),nullptr,context.GetAddressOf());
  if(FAILED(hr)){MessageBoxW(h,L"Direct3D initialization failed.",L"massPS5",MB_ICONERROR);return 1;}
