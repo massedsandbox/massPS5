@@ -15,9 +15,16 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force build | Out-Null
-          $g = Get-ChildItem C:\ProgramData\chocolatey\lib\mingw -Filter g++.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (!$g) { throw 'Compiler not found' }
-          & $g.FullName -m32 -Os -static -D_WIN32_WINNT=0x0501 -DWINVER=0x0501 -mwindows '-Wl,--major-subsystem-version,5,--minor-subsystem-version,1' src/legacy.cpp -lgdi32 -luser32 -o build/massPS5-XP.exe
+          $bin = 'C:\ProgramData\chocolatey\lib\mingw\tools\install\mingw32\bin'
+          $env:Path = "$bin;$env:Path"
+          $g = Join-Path $bin 'g++.exe'
+          if (!(Test-Path $g)) { throw "Compiler not found: $g" }
+          & $g --version
+          if ($LASTEXITCODE -ne 0) { throw "Compiler startup failed: $LASTEXITCODE" }
+          & $g -dumpmachine
+          & $g -v -m32 -Os -static -D_WIN32_WINNT=0x0501 -DWINVER=0x0501 -mwindows '-Wl,--major-subsystem-version,5,--minor-subsystem-version,1' src/legacy.cpp -lgdi32 -luser32 -o build/massPS5-XP.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $bin 'objdump.exe') -p build/massPS5-XP.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item build/massPS5-XP.exe build/massPS5-Lite.exe
       - uses: actions/upload-artifact@v4
