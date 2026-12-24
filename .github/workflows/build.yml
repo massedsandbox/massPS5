@@ -35,13 +35,16 @@ jobs:
           '@ | Set-Content -Encoding utf8 make_icon.py
           python make_icon.py
           '101 ICON "app.ico"' | Set-Content -Encoding ascii app.rc
+      - name: Restore WebView2 SDK
+        shell: pwsh
+        run: nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory packages
       - name: Compile
         shell: cmd
         run: |
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
           mkdir build
           rc /nologo /fo app.res app.rc
-          cl /nologo /std:c++17 /EHsc /O2 /MT /DUNICODE /D_UNICODE src\main.cpp app.res /Fe:build\massPS5.exe /link /SUBSYSTEM:WINDOWS d3d11.lib dxgi.lib user32.lib
+          cl /nologo /std:c++17 /EHsc /O2 /MT /DUNICODE /D_UNICODE /I packages\Microsoft.Web.WebView2.1.0.2903.40\build\native\include src\main.cpp app.res /Fe:build\massPS5.exe /link /SUBSYSTEM:WINDOWS d3d11.lib dxgi.lib user32.lib packages\Microsoft.Web.WebView2.1.0.2903.40\build\native\x64\WebView2LoaderStatic.lib
       - uses: actions/upload-artifact@v4
         with:
           name: massPS5-x64
