@@ -1,9 +1,182 @@
-#define WIN32_LEAN_AND_MEAN
+#define UNICODE
+#define _UNICODE
 #include <windows.h>
-#include <math.h>
-#include <wchar.h>
-static int page=0,sel=0;static DWORD start;static float focus=0;static const wchar_t* names[]={L"PlayStation Store",L"Explore",L"Neon Runner",L"Pixel Breakout",L"Share Factory",L"Astro Dodge",L"PlayStation Plus",L"Remote Play",L"Media Gallery",L"Accessories",L"Game Library"};
-static void box(HDC d,int x,int y,int w,int h,COLORREF c){RECT r={x,y,x+w,y+h};HBRUSH b=CreateSolidBrush(c);FillRect(d,&r,b);DeleteObject(b);}
-static void label(HDC d,const wchar_t* s,int x,int y,int size){HFONT f=CreateFontW(-size,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,L"Segoe UI");HGDIOBJ old=SelectObject(d,f);SetBkMode(d,TRANSPARENT);SetTextColor(d,RGB(245,245,255));TextOutW(d,x,y,s,lstrlenW(s));SelectObject(d,old);DeleteObject(f);}
-static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){switch(m){case WM_CREATE:start=GetTickCount();SetTimer(h,1,33,0);return 0;case WM_TIMER:if(page==0&&GetTickCount()-start>3500)page=1;focus+=(sel-focus)*.25f;InvalidateRect(h,0,FALSE);return 0;case WM_ERASEBKGND:return 1;case WM_KEYDOWN:if(w==VK_ESCAPE){if(page==3)page=2;else if(page==2)page=1;else DestroyWindow(h);}else if(w==VK_RETURN){if(page<2)page++;else if(page==2)page=3;}else if(page==2&&w==VK_LEFT)sel=(sel+10)%11;else if(page==2&&w==VK_RIGHT)sel=(sel+1)%11;return 0;case WM_PAINT:{PAINTSTRUCT p;HDC dc=BeginPaint(h,&p),d=CreateCompatibleDC(dc);HBITMAP b=CreateCompatibleBitmap(dc,1280,720);HGDIOBJ old=SelectObject(d,b);for(int y=0;y<720;y+=4)box(d,0,y,1280,4,RGB(8+y/60,15+y/35,30+y/18));if(page==0){label(d,L"Welcome to PS5",490,320,42);}else if(page==1){label(d,L"Welcome Back",500,130,36);box(d,570,280,140,140,RGB(45,65,100));label(d,L"massPS5",575,445,30);label(d,L"Enter - Sign in",530,600,24);}else if(page==2){label(d,L"Games     Media",65,35,30);box(d,65,75,82,3,RGB(255,255,255));for(int i=0;i<11;i++){int x=45+i*105;int z=80+(int)(25*(1-fmin(1.0,fabs(i-focus))));box(d,x,105,z,z,RGB(25+i*3,48+i*3,80+i*4));wchar_t n[8];wsprintfW(n,L"%d",i+1);label(d,n,x+25,125,30);}label(d,names[sel],65,300,48);label(d,L"Enter - Open    Esc - Switch user",65,630,24);}else{label(d,names[sel],65,70,44);label(d,L"Not yet available in Legacy Edition",65,250,28);label(d,L"Esc - Back",65,630,24);}RECT r;GetClientRect(h,&r);SetStretchBltMode(dc,COLORONCOLOR);StretchBlt(dc,0,0,r.right,r.bottom,d,0,0,1280,720,SRCCOPY);SelectObject(d,old);DeleteObject(b);DeleteDC(d);EndPaint(h,&p);return 0;}case WM_DESTROY:KillTimer(h,1);PostQuitMessage(0);return 0;}return DefWindowProcW(h,m,w,l);}
-int WINAPI WinMain(HINSTANCE i,HINSTANCE,LPSTR,int show){WNDCLASSW c={};c.hInstance=i;c.lpfnWndProc=proc;c.lpszClassName=L"massPS5Legacy";c.hCursor=LoadCursor(0,IDC_ARROW);RegisterClassW(&c);HWND h=CreateWindowW(c.lpszClassName,L"massPS5 Legacy x86",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1024,600,0,0,i,0);if(!h)return 1;ShowWindow(h,show);MSG m;while(GetMessageW(&m,0,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return 0;}
+#include <mmsystem.h>
+#include <wininet.h>
+#include <shellapi.h>
+#include <cmath>
+#include <cstring>
+#include <cstdlib>
+#include <cwchar>
+#include <vector>
+static int page=0, selected=0, media=0, control=0, profile=1;
+static bool center=false, full=false;
+static int game=-1,score=0; static float gx=640,gy=550,bx=640,by=350,vx=240,vy=-230,gameTime=0; static bool gameOver=false; static int detail=-1; static bool notifications=true; static int appRow=0;
+static bool music=false; 
+static bool plusActive=false, soundEnabled=true; static int topFocus=-1, settingsRow=0, profileTab=0; static wchar_t userName[64]=L"massPS5"; static bool extraUser=false; static wchar_t draftName[64]={}; static bool nameError=false; static bool deleteConfirm=false,deleteError=false;
+static void clickSound(WPARAM key){
+ if(!soundEnabled)return;
+ struct Wave { char riff[4]; DWORD size; char wave[4],fmt[4]; DWORD fmtSize; WORD format,channels; DWORD rate,bytes; WORD align,bits; char data[4]; DWORD length; short pcm[9600]; };
+ static Wave tones[3]{};static bool ready=false;
+ if(!ready){for(int j=0;j<3;j++){auto& v=tones[j];memcpy(v.riff,"RIFF",4);memcpy(v.wave,"WAVE",4);memcpy(v.fmt,"fmt ",4);memcpy(v.data,"data",4);v.size=sizeof(Wave)-8;v.fmtSize=16;v.format=1;v.channels=1;v.rate=48000;v.bytes=96000;v.align=2;v.bits=16;v.length=sizeof(v.pcm);
+ for(int i=0;i<9600;i++){float t=i/48000.f;float f=j==0?720.f:j==1?940.f:480.f;float env=fminf(1,t/.008f)*expf(-t*(j==0?42.f:22.f));v.pcm[i]=(short)(2300*env*(sinf(6.2831853f*f*t)+.27f*sinf(6.2831853f*f*1.5f*t)));}}ready=true;}
+ int j=key==VK_RETURN?1:key==VK_ESCAPE?2:0;PlaySoundW(reinterpret_cast<LPCWSTR>(&tones[j]),nullptr,SND_MEMORY|SND_ASYNC|SND_NODEFAULT);
+}
+static HWAVEOUT ambientOut=nullptr;
+static WAVEHDR ambientHeader{};
+static std::vector<short> ambientPCM;
+static void audio(bool on){
+ if(on==music)return;music=on;
+ if(!on){if(ambientOut){waveOutReset(ambientOut);waveOutUnprepareHeader(ambientOut,&ambientHeader,sizeof(ambientHeader));waveOutClose(ambientOut);ambientOut=nullptr;}return;}
+ constexpr int rate=22050, seconds=32, count=rate*seconds;
+ if(ambientPCM.empty()){
+ ambientPCM.resize(count*2);
+ const float notes[4][4]={{130.813f,196.f,261.626f,329.628f},{110.f,164.814f,220.f,261.626f},{87.307f,130.813f,174.614f,220.f},{98.f,146.832f,196.f,293.665f}};
+ constexpr float tau=6.283185307f;
+ for(int i=0;i<count;i++){float t=float(i)/rate;float sum=0;
+ for(int c=0;c<4;c++){float d=t-c*8.f;while(d<0)d+=seconds;while(d>=seconds)d-=seconds;if(d>=12.f)continue;float env=sinf(3.14159265f*d/12.f);env*=env;
+ for(int j=0;j<4;j++){float f=notes[c][j];sum+=env*(sinf(tau*f*d+.3f*sinf(tau*.13f*d))+ .22f*sinf(tau*2*f*d))*(j==0?1.f:.55f);}}
+ float shimmer=.16f*sinf(tau*523.252f*t)*powf(.5f+.5f*cosf(tau*t/8.f),8.f);
+ ambientPCM[2*i]=(short)(650*(sum+shimmer));ambientPCM[2*i+1]=(short)(650*(sum-shimmer));}
+ }
+ WAVEFORMATEX fmt{};fmt.wFormatTag=WAVE_FORMAT_PCM;fmt.nChannels=2;fmt.nSamplesPerSec=rate;fmt.wBitsPerSample=16;fmt.nBlockAlign=4;fmt.nAvgBytesPerSec=rate*4;
+ if(waveOutOpen(&ambientOut,WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR){ambientOut=nullptr;music=false;return;}
+ ambientHeader={};ambientHeader.lpData=reinterpret_cast<LPSTR>(ambientPCM.data());ambientHeader.dwBufferLength=DWORD(ambientPCM.size()*sizeof(short));ambientHeader.dwFlags=WHDR_BEGINLOOP|WHDR_ENDLOOP;ambientHeader.dwLoops=0xffffffff;
+ if(waveOutPrepareHeader(ambientOut,&ambientHeader,sizeof(ambientHeader))!=MMSYSERR_NOERROR){waveOutClose(ambientOut);ambientOut=nullptr;return;}
+ if(waveOutWrite(ambientOut,&ambientHeader,sizeof(ambientHeader))!=MMSYSERR_NOERROR){waveOutUnprepareHeader(ambientOut,&ambientHeader,sizeof(ambientHeader));waveOutClose(ambientOut);ambientOut=nullptr;}
+}
+static RECT oldWindow{};
+static ULONGLONG started=0;
+static float focus=0, panel=0, fade=0, hue=0;
+static int lastPage=-1,lastSelected=-1,lastMedia=-1,lastDetail=-1; static float detailAnim=1,screenAnim=1,tabAnim=0,rowAnim=0,mediaAnim=0;
+static ULONGLONG lastFrame=0;
+static HDC dc;static COLORREF ink;static float alpha=1,offsetX=0,offsetY=0;
+static int px(float x){return int(x+offsetX+.5f);}static int py(float y){return int(y+offsetY+.5f);}
+static void color(float r,float g,float b,float a=1){ink=RGB(int(r*255),int(g*255),int(b*255));alpha=a;}
+static void rect(float x,float y,float w,float h,float radius=0){if(alpha<.02f||w<=0||h<=0)return;RECT r={px(x),py(y),px(x+w),py(y+h)};HBRUSH b=CreateSolidBrush(ink);if(alpha>=.98f)FillRect(dc,&r,b);else{HDC t=CreateCompatibleDC(dc);HBITMAP bm=CreateCompatibleBitmap(dc,1,1);HGDIOBJ o=SelectObject(t,bm);SetPixel(t,0,0,ink);BLENDFUNCTION bf={AC_SRC_OVER,0,(BYTE)(alpha*255),0};AlphaBlend(dc,r.left,r.top,r.right-r.left,r.bottom-r.top,t,0,0,1,1,bf);SelectObject(t,o);DeleteObject(bm);DeleteDC(t);}DeleteObject(b);}
+static void circle(float x,float y,float r){if(alpha<.08f)return;HBRUSH b=CreateSolidBrush(ink);HGDIOBJ o=SelectObject(dc,b),p=SelectObject(dc,GetStockObject(NULL_PEN));Ellipse(dc,px(x-r),py(y-r),px(x+r),py(y+r));SelectObject(dc,p);SelectObject(dc,o);DeleteObject(b);}
+static void label(const wchar_t* t,float x,float y,float w,float h,float size,bool middle=false){static HFONT cache[100]={};int n=(int)size;if(n<1)n=1;if(n>99)n=99;if(!cache[n])cache[n]=CreateFontW(-n,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,L"Tahoma");HGDIOBJ o=SelectObject(dc,cache[n]);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,ink);RECT r={px(x),py(y),px(x+w),py(y+h)};DrawTextW(dc,t,-1,&r,DT_SINGLELINE|DT_NOPREFIX|(middle?DT_CENTER:DT_LEFT));SelectObject(dc,o);}
+static void outline(float x,float y,float w,float h,float radius){HPEN p=CreatePen(PS_SOLID,2,ink);HGDIOBJ o=SelectObject(dc,p),b=SelectObject(dc,GetStockObject(NULL_BRUSH));RoundRect(dc,px(x),py(y),px(x+w),py(y+h),int(radius*2),int(radius*2));SelectObject(dc,b);SelectObject(dc,o);DeleteObject(p);}
+static void line(float x,float y,float a,float b,float w=2){HPEN p=CreatePen(PS_SOLID,int(w),ink);HGDIOBJ o=SelectObject(dc,p);MoveToEx(dc,px(x),py(y),0);LineTo(dc,px(a),py(b));SelectObject(dc,o);DeleteObject(p);}
+static void ring(float x,float y,float r){outline(x-r,y-r,2*r,2*r,r);}
+static void psMark(float x,float y,float k){label(L"PS",x-100,y-55,200,110,80,true);}
+static void glyph(int id,float x,float y,float scale=1){
+ static const wchar_t* paths[]={
+ L"M -15 0 L 0 -14 L 15 0 L 11 3 L 11 14 L 3 14 L 3 5 L -3 5 L -3 14 L -11 14 L -11 3 Z",
+ L"M -15 -12 L 8 -12 L 8 -8 L -11 -8 L -11 7 L -15 7 Z M -7 -5 L 15 -5 L 15 13 L -7 13 Z M -3 -1 L -3 9 L 11 9 L 11 -1 Z",
+ L"M -13 9 C -8 4 -10 -7 -5 -10 C -3 -15 3 -15 5 -10 C 10 -7 8 4 13 9 Z M -4 12 C -3 17 3 17 4 12 Z",
+ L"M -13 -12 C -22 -12 -22 2 -13 2 C -4 2 -4 -12 -13 -12 Z M 8 -12 C -1 -12 -1 2 8 2 C 17 2 17 -12 8 -12 Z M -22 13 C -22 1 -4 1 -4 13 Z M -1 13 C -1 1 17 1 17 13 Z",
+ L"M -3 -14 L 13 -18 L 13 6 C 13 14 1 14 1 7 C 1 3 6 1 9 2 L 9 -9 L 1 -7 L 1 12 C 1 20 -12 20 -12 13 C -12 8 -7 6 -3 8 Z",
+ L"M -15 -6 L -8 -6 L 2 -14 L 2 14 L -8 6 L -15 6 Z M 6 -9 C 15 -5 15 5 6 9 L 6 5 C 10 2 10 -2 6 -5 Z M 9 -15 C 24 -8 24 8 9 15 L 9 11 C 19 5 19 -5 9 -11 Z",
+ L"M -10 -9 C -17 -9 -20 3 -18 10 C -16 16 -9 10 -5 5 L 5 5 C 9 10 16 16 18 10 C 20 3 17 -9 10 -9 Z M -12 -4 L -8 -4 L -8 -1 L -5 -1 L -5 3 L -8 3 L -8 6 L -12 6 L -12 3 L -15 3 L -15 -1 L -12 -1 Z M 8 -4 C 4 -4 4 2 8 2 C 12 2 12 -4 8 -4 Z M 13 1 C 9 1 9 7 13 7 C 17 7 17 1 13 1 Z",
+ L"M 0 -15 C -10 -15 -10 -1 0 -1 C 10 -1 10 -15 0 -15 Z M -15 14 C -15 -3 15 -3 15 14 Z",
+ L"M -2 -16 L 2 -16 L 2 1 L -2 1 Z M -7 -12 C -23 -3 -14 17 0 17 C 14 17 23 -3 7 -12 L 5 -8 C 17 -1 10 13 0 13 C -10 13 -17 -1 -5 -8 Z",
+ L"M -4 -15 C -19 -15 -19 7 -4 7 C 0 7 2 6 4 4 L 14 14 L 17 11 L 7 1 C 13 -8 5 -15 -4 -15 Z M -4 -11 C 7 -11 7 3 -4 3 C -15 3 -15 -11 -4 -11 Z",
+ L"M -3 -16 L 3 -16 L 5 -11 L 9 -9 L 14 -10 L 17 -4 L 13 0 L 13 4 L 16 8 L 12 13 L 7 12 L 3 16 L -3 16 L -5 11 L -9 9 L -14 10 L -17 4 L -13 0 L -13 -4 L -16 -8 L -12 -13 L -7 -12 Z M 0 -6 C -8 -6 -8 6 0 6 C 8 6 8 -6 0 -6 Z",
+ L"M -14 -7 L -7 -7 C -7 -20 7 -20 7 -7 L 14 -7 L 16 15 L -16 15 Z M -4 -7 L 4 -7 C 4 -15 -4 -15 -4 -7 Z M -10 -3 L -12 11 L 12 11 L 10 -3 Z",
+ L"M -14 -14 L -2 -14 L -2 -2 L -14 -2 Z M 2 -14 L 14 -14 L 14 -2 L 2 -2 Z M -14 2 L -2 2 L -2 14 L -14 14 Z M 2 2 L 14 2 L 14 14 L 2 14 Z",
+ L"M -9 -15 L 16 0 L -9 15 Z M -5 -8 L -5 8 L 8 0 Z",
+ L"M -5 -16 L 5 -16 L 5 -5 L 16 -5 L 16 5 L 5 5 L 5 16 L -5 16 L -5 5 L -16 5 L -16 -5 L -5 -5 Z",
+ L"M 0 -16 C -22 -16 -22 16 0 16 C 22 16 22 -16 0 -16 Z M 0 -12 C 16 -12 16 12 0 12 C -16 12 -16 -12 0 -12 Z M -9 9 L -4 -4 L 12 -12 L 4 5 Z",
+ L"M -17 -12 L 17 -12 L 17 3 L 13 3 L 13 -8 L -13 -8 L -13 8 L -2 8 L -2 12 L -17 12 Z M 0 0 L 18 0 L 18 14 L 0 14 Z M 9 3 C 3 3 3 11 9 11 C 15 11 15 3 9 3 Z",
+ L"M -16 -14 L -8 -14 L -8 -6 L -16 -6 Z M -4 -14 L 4 -14 L 4 -6 L -4 -6 Z M 8 -14 L 16 -14 L 16 -6 L 8 -6 Z M -16 -2 L -8 -2 L -8 6 L -16 6 Z M -4 -2 L 4 -2 L 4 6 L -4 6 Z M 4 8 C 0 8 0 16 4 16 L 14 16 C 20 16 20 8 14 8 Z",
+ L"M -16 -10 L -5 -15 L 7 -10 L -4 -5 Z M -16 0 L -5 -5 L 7 0 L -4 5 Z M -16 10 L -5 5 L 7 10 L -4 15 Z",
+ L"M -15 -8 C -15 -19 15 -19 15 -8 L 15 7 C 15 18 -15 18 -15 7 Z M -10 -5 L -10 5 L 10 5 L 10 -5 Z"
+ };
+ int idx=id==23?13:id;if(idx<0||idx>=20)idx=12;
+
+ const wchar_t* q=paths[idx];auto num=[&](){while(*q==L' ')++q;wchar_t* e;float v=(float)wcstod(q,&e);q=e;return v;};auto pt=[&](){float a=num(),b=num();POINT p={px(x+a*scale),py(y+b*scale)};return p;};
+ HBRUSH br=CreateSolidBrush(ink);HGDIOBJ ob=SelectObject(dc,br),op=SelectObject(dc,GetStockObject(NULL_PEN));SetPolyFillMode(dc,ALTERNATE);BeginPath(dc);while(*q){wchar_t c=*q++;if(c==L'M'){POINT p=pt();MoveToEx(dc,p.x,p.y,0);}else if(c==L'L'){POINT p=pt();LineTo(dc,p.x,p.y);}else if(c==L'C'){POINT p[3];for(int i=0;i<3;i++)p[i]=pt();PolyBezierTo(dc,p,3);}else if(c==L'Z')CloseFigure(dc);}EndPath(dc);FillPath(dc);SelectObject(dc,op);SelectObject(dc,ob);DeleteObject(br);}
+static const wchar_t* games[]={L"PlayStation Store",L"Explore",L"Neon Runner",L"Pixel Breakout",L"Share Factory",L"Astro Dodge",L"PlayStation Plus",L"Remote Play",L"Media Gallery",L"Accessories",L"Game Library"};
+static const wchar_t* symbols[]={L"\u25a3",L"\u2726",L"\u25b3",L"\u25c7",L"\u25a7",L"\u25a6"};
+static const wchar_t* apps[]={L"Media Home",L"Music",L"Video",L"Gallery",L"Library",L"Settings"};
+static const wchar_t* controls[]={L"Home",L"Switcher",L"Notifications",L"Game Base",L"Music",L"Sound",L"Accessories",L"Profile",L"Power"};
+static void startGame(int id){game=id;score=0;gx=640;gy=550;bx=640;by=350;vx=240;vy=-230;gameTime=0;gameOver=false;}
+static void drawGame(float dt){
+ color(.025f,.035f,.07f);rect(0,0,1280,720);color(1,1,1);label(game==0?L"Neon Runner":game==1?L"Pixel Breakout":L"Astro Dodge",65,35,1100,60,36);
+ if(!gameOver){gameTime+=dt;if(GetAsyncKeyState(VK_LEFT)&0x8000)gx-=dt*550;if(GetAsyncKeyState(VK_RIGHT)&0x8000)gx+=dt*550;gx=fmaxf(85,fminf(1195,gx));
+ if(game==1){bx+=vx*dt;by+=vy*dt;if(bx<75||bx>1205){vx=-vx;bx=fmaxf(75,fminf(1205,bx));}if(by<125){by=125;vy=fabsf(vy);score++;}if(vy>0&&by>=535&&by<565&&fabsf(bx-gx)<85){vy=-fabsf(vy)*1.04f;by=534;vx+=(bx-gx)*2;}if(by>650)gameOver=true;}
+ else {for(int i=0;i<5;i++){float y=fmodf(gameTime*(game==0?230:180)+i*137,650);float x=100+fmodf(i*271+floorf((gameTime*(game==0?230:180)+i*137)/650)*193,1080);if(fabsf(x-gx)<43&&fabsf(y-550)<34)gameOver=true;}score=(int)(gameTime*10);}}
+ color(.12f,.18f,.28f);rect(60,110,1160,530,12);color(.25f,.85f,1);rect(gx-(game==1?75:24),550,game==1?150:48,18,8);
+ if(game==1){color(1,.8f,.3f);circle(bx,by,12);}else for(int i=0;i<5;i++){float y=fmodf(gameTime*(game==0?230:180)+i*137,650);float x=100+fmodf(i*271+floorf((gameTime*(game==0?230:180)+i*137)/650)*193,1080);if(y>115&&y<630){color(game==0?1.f:.65f,.25f,.55f);rect(x-20,y-20,40,40,8);}}
+ wchar_t buf[64];swprintf(buf,sizeof(buf)/sizeof(buf[0]),L"Score: %d",score);color(1,1,1);label(buf,900,40,300,50,26);label(L"Left / Right   Move     Enter   Restart     Esc   Exit",65,665,1150,40,20);if(gameOver){color(0,0,0,.75f);rect(0,220,1280,240);color(1,1,1);label(L"Game over",0,260,1280,70,48,true);label(L"Press Enter to restart",0,350,1280,50,26,true);}
+}
+static void draw(){
+ offsetX=offsetY=0;float t=float(GetTickCount()-started)/1000;
+ if(page==0&&t>14.0f)page=3;
+ audio(page==2&&soundEnabled);
+ ULONGLONG now=GetTickCount();float dt=lastFrame?fminf(.05f,float(now-lastFrame)/1000):.016f;lastFrame=now;if(game>=0){drawGame(dt);return;}
+ if(lastPage!=page){fade=.65f;screenAnim=0;lastPage=page;} if(lastDetail!=detail){detailAnim=0;lastDetail=detail;} screenAnim=fminf(1,screenAnim+dt*2.8f);detailAnim=fminf(1,detailAnim+dt*3.2f);tabAnim+=(profileTab-tabAnim)*(1-expf(-dt*16));rowAnim+=(settingsRow-rowAnim)*(1-expf(-dt*18));mediaAnim+=(media-mediaAnim)*(1-expf(-dt*15));
+ if(lastSelected!=selected||lastMedia!=media){lastSelected=selected;lastMedia=media;fade=fmaxf(fade,.12f);}
+ fade=fmaxf(0,fade-dt*2.8f);
+ panel+=(float(center)-panel)*(1-expf(-dt*13));
+ hue+=(selected-hue)*(1-expf(-dt*7));
+ for(int y=0;y<720;y+=12){float f=y/720.f;color((page==2?.08f:.10f)*(1-f)+.015f*f,(page==2?.12f:.10f)*(1-f)+.02f*f,(page==2?.23f:.14f)*(1-f)+.045f*f);rect(0,y,1280,12);}
+ if(page!=2){
+ if(page!=0||t<3||t>=7){for(int i=0;i<36;i++){float x=fmodf(i*137.31f+t*(4+i%7),1280);float y=fmodf(i*71.13f+20*sinf(t*.3f+i),720);if(y<0)y+=720;color(.95f,.82f,.61f,.035f+.22f*(1+sinf(i+t))*.5f);circle(x,y,.5f+(i%7)*.45f);}
+ for(int i=0;i<0;i++){color(.95f,.78f,.62f,.006f);circle(140,0,35+i*12);}}
+ color(1,1,1);
+ if(page==0){if(t>=3&&t<7){color(0,0,0);rect(0,0,1280,720);color(1,1,1,fminf(1,fminf(t-3,7-t)));psMark(640,350,2.0f);}else if(t>=7&&t<11.5f){
+ float u=t-7;float in=fminf(1,u/1.25f),out=fminf(1,(4.5f-u)/1.1f);
+ float opacity=in*in*(3-2*in)*out*out*(3-2*out);
+ float y=337+12*powf(1-in,3);
+ color(0,0,0,.45f*opacity);rect(0,0,1280,720);
+ color(.96f,.97f,1,opacity);label(L"Welcome to PS5",0,y,1280,70,30,true);
+ }}
+ else if(page==3){label(L"Press the PS button on your controller.",0,175,1280,50,25,true);ring(640,365,26);glyph(6,640,365,1.1f);label(L"Enter to continue",0,650,1280,40,18,true);}
+ else if(page==4){color(.035f,.045f,.07f);rect(0,0,1280,720);color(1,1,1);label(L"Add User",100,90,1080,65,40);label(L"Enter a local user name",100,165,1080,50,25);color(.12f,.15f,.21f);rect(100,245,1080,75,8);color(.9f,.94f,1);outline(100,245,1080,75,8);label(draftName[0]?draftName:L"Type your name...",120,263,1040,50,28);color(.9f,.92f,.96f);rect(100,375,300,55,27);color(.05f,.07f,.1f);label(L"Create user",100,387,300,40,24,true);color(1,1,1);label(L"Enter  Confirm     Esc  Cancel     Backspace  Delete",100,620,1080,50,22);if(nameError){color(1,.45f,.4f);label(L"Enter a valid name or check local storage permissions.",100,455,1080,50,22);}}
+ else {label(L"Welcome Back",0,100,1280,65,32,true);color(.75f,.75f,.8f);label(L"Who's using this controller?",0,165,1280,40,23,true);
+ for(int i=0;i<(extraUser?3:2);i++){float x=535+i*210-(extraUser?105:0); color(.23f,.25f,.32f);circle(x,350,62);color(1,1,1);if(i==profile)ring(x,350,72);if(i==0){line(x-15,350,x+15,350,3);line(x,335,x,365,3);}else glyph(7,x,350,2.5f);label(i==0?L"Add User":i==1?L"massPS5":userName,x-90,430,180,40,22,true);}
+ label(profile==2?L"Enter  Select     Delete  Remove user":L"Enter  Select",0,655,1280,40,18,true);if(deleteConfirm){color(0,0,0,.85f);rect(0,0,1280,720);color(.12f,.15f,.22f);rect(300,220,680,280,18);color(1,1,1);label(L"Delete local user?",300,250,680,65,36,true);label(userName,320,325,640,50,26,true);label(L"Enter  Delete     Esc  Cancel",300,425,680,45,23,true);}if(deleteError){color(1,.4f,.4f);label(L"Could not remove user from local storage.",0,580,1280,45,22,true);}}
+ }else{
+ color(1,1,1,media?.5f:1);label(L"Games",65,34,120,50,27);color(1,1,1,media?1:.5f);label(L"Media",180,34,120,50,27);color(1,1,1);rect(65+115*mediaAnim,70,78,2,1);
+ color(1,1,1);glyph(10,1030,49,.8f);glyph(7,1086,49,.8f);if(topFocus>=0)ring(1030+topFocus*56,49,22);SYSTEMTIME st;GetLocalTime(&st);wchar_t clock[16];wsprintfW(clock,L"%02u:%02u",st.wHour,st.wMinute);label(clock,1160,36,100,40,23);
+ focus+=(selected-focus)*(1-expf(-dt*15));
+ for(int i=0;i<(media?6:11);i++){float scale=1+.28f* (1-fminf(1,fabsf(i-focus)));float w=74+48*(scale-1)/.28f,x=32+i*76+48*fminf(1,fmaxf(0,i-focus)),y=90;
+ color(i==0?.08f:.045f,i==0?.35f:.065f,i==0?.72f:.095f,.92f);rect(x,y,w,w,9);color(.9f,.94f,1);const int ids[]={11,15,6,13,18,19,14,23,16,6,17};if(!media&&i==6)color(1,.78f,.12f);const int mids[]={0,4,13,12,12,10};glyph((media?mids:ids)[i],x+w/2,y+w/2,w/65);if(i==selected)outline(x-4,y-4,w+8,w+8,15);}
+ color(1,1,1);label((media?apps:games)[selected],32+selected*76+130,172,600,40,22);
+ for(int i=0;i<0;i++){color(.08f,.32f,.42f,.065f);line(850+i*34,245,440+i*55,720,28);}
+ for(int i=0;i<12;i++){color(.55f,.75f,.85f,.12f);circle(700+fmodf(i*137.3f,570),230+fmodf(i*73.2f,470),1+i%2);}
+ color(1,1,1);label((media?apps:games)[selected],65,345,1100,90,56);color(.75f,.8f,.9f);label(selected==0?L"Discover":L"Activities",70,430,850,45,24);
+ color(.9f,.92f,.96f);rect(70,505,220,52,26);color(.08f,.1f,.15f);label(L"Open",70,516,220,40,23,true);
+ color(.8f,.85f,.95f);label(L"Tab  Games / Media     F2  Control Center     Esc  Switch user",65,665,1150,40,18);
+ if(detail>=0){color(.025f,.035f,.06f,1);rect(0,0,1280,720);float offset=36*powf(1-detailAnim,3);offsetX=offset;color(1,1,1);label(detail==20?L"Profile":detail==21?L"Settings":detail==22?L"Browser":detail==30?L"System":detail==31?L"Storage":detail==32?L"Accessories":detail==33?L"Network":detail==34?L"Notifications":(media?apps:games)[detail],65,75,1150,80,48);color(.7f,.75f,.85f);if(detail==6&&!media){color(1,.78f,.12f);glyph(14,110,240,2);color(1,1,1);label(plusActive?L"Membership active":L"Free membership",165,210,1000,65,36);label(L"Local simulation - no Sony account or payment",165,285,1000,45,23);color(.9f,.92f,.96f);rect(165,370,420,60,30);color(.05f,.07f,.1f);label(plusActive?L"Activated":L"Activate for free",165,382,420,45,24,true);}else if(detail==20){color(.16f,.32f,.55f);circle(130,230,58);color(1,1,1);glyph(7,130,230,2.5f);label(profile==2?userName:L"massPS5",215,185,900,65,38);color(.65f,.8f,.7f);label(L"Local user",215,245,900,40,22);if(plusActive){color(1,.78f,.12f);glyph(14,420,260,.6f);}const wchar_t* tabs[]={L"Overview",L"Games",L"Friends",L"Shared"};for(int i=0;i<4;i++){color(1,1,1,i==profileTab?1:.55f);label(tabs[i],65+i*170,330,160,45,24);}color(1,1,1);rect(65+tabAnim*170,369,104-32*fmaxf(0,1-fabsf(tabAnim-1)),2,1);color(1,1,1);const wchar_t* info[]={L"About me",L"Game library",L"Friends",L"Media gallery"};label(info[profileTab],65,420,1000,50,30);color(.7f,.75f,.85f);label(profileTab==0?L"Local massPS5 profile":profileTab==1?L"No game activity recorded":profileTab==2?L"No friends added":L"No shared media",65,485,1100,50,24);}
+ else if(detail==21){const wchar_t* rows[]={L"Users and Accounts",L"Sound",L"Screen and Video",L"System",L"Storage",L"Accessories",L"Network",L"Notifications"};const int icons[]={7,5,16,10,12,6,3,2};color(.25f,.28f,.34f);rect(65,145+rowAnim*59,1100,54,6);color(.8f,.85f,.92f);outline(65,145+rowAnim*59,1100,54,6);for(int i=0;i<8;i++){float y=145+i*59;color(1,1,1);glyph(icons[i],100,y+27,.8f);label(rows[i],140,y+10,700,45,24);label(i==0?L"Manage":i==1?(soundEnabled?L"On":L"Off"):i==2?(full?L"Fullscreen":L"Windowed"):i==3?L"Information":i==4?L"Disk space":i==5?L"Devices":i==6?L"Status":notifications?L"On":L"Off",850,y+12,280,40,20);}}
+ else if(detail==30){SYSTEM_INFO si{};GetSystemInfo(&si);MEMORYSTATUSEX ms{};ms.dwLength=sizeof(ms);GlobalMemoryStatusEx(&ms);wchar_t buf[160];swprintf(buf,sizeof(buf)/sizeof(buf[0]),L"Logical processors: %u     RAM: %.1f GB",si.dwNumberOfProcessors,double(ms.ullTotalPhys)/1073741824.0);label(L"massPS5  |  Windows native interface",65,180,1100,55,28);label(buf,65,245,1100,55,25);}
+ else if(detail==31){ULARGE_INTEGER free{},total{},available{};wchar_t path[MAX_PATH];GetModuleFileNameW(nullptr,path,MAX_PATH);path[3]=0;wchar_t buf[160];if(GetDiskFreeSpaceExW(path,&available,&total,&free)&&total.QuadPart){swprintf(buf,sizeof(buf)/sizeof(buf[0]),L"Free: %.1f GB    Total: %.1f GB",double(free.QuadPart)/1073741824.0,double(total.QuadPart)/1073741824.0);label(buf,65,200,1100,55,28);color(.18f,.22f,.3f);rect(65,290,1000,25,8);color(.3f,.65f,1);rect(65,290,1000*(1-float(double(free.QuadPart)/total.QuadPart)),25,8);}else label(L"Disk information unavailable",65,200,1100,55,25);}
+ else if(detail==32){label(L"Keyboard and mouse",65,180,1100,55,28);label(L"Enter: Open Windows device settings",65,255,1100,55,24);}
+ else if(detail==33){DWORD flags=0;label(InternetGetConnectedState(&flags,0)?L"Windows reports a network connection":L"No network connection detected",65,180,1100,55,28);label(L"Enter: Open Windows network settings",65,255,1100,55,24);}
+ else if(detail==34){label(notifications?L"Local notifications: On":L"Local notifications: Off",65,180,1100,55,28);label(L"Enter: Toggle preference",65,255,1100,55,24);}
+ 
+ else {const wchar_t* descriptions[]={L"Online store unavailable in Lite",L"Offline edition",L"Original game not installed",L"Original game not installed",L"Open your Videos folder",L"Game not installed",L"Local membership",L"Remote Play unavailable in Lite",L"Open your Pictures folder",L"Manage Windows devices",L"Open your local game library folder"};label(media?L"Open the corresponding Windows media folder or settings":descriptions[detail],65,180,1100,60,25);label(L"Enter  Open",65,280,1100,50,24);}label(L"Esc  Back",65,660,1100,40,20);offsetX=offsetY=0;color(.025f,.035f,.06f,powf(1-detailAnim,2));rect(0,0,1280,720);}
+ if(panel>.005f){color(0,0,0,.68f*panel);rect(0,0,1280,720);offsetY=(1-panel)*180;for(int i=0;i<3;i++){color(.13f,.15f,.2f);rect(65+i*265,305,245,250,14);color(1,1,1);label(i==0?L"Official news":i==1?L"Recent activity":L"Welcome",80+i*265,490,220,50,22);}
+ color(.045f,.05f,.07f,.98f);rect(0,590,1280,130);
+ for(int i=0;i<9;i++){float x=100+i*130;color(1,1,1);if(i==control){color(.27f,.3f,.38f);circle(x,635,28);color(1,1,1);}glyph(i,x,635,1.15f);}
+ label(controls[control],0,675,1280,40,20,true);}
+ }
+ offsetX=offsetY=0;if(fade>0||screenAnim<1){color(0,0,0,fmaxf(fade*fade,powf(1-screenAnim,2)));rect(0,0,1280,720);}
+ 
+}
+static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
+ if(m==WM_DESTROY){audio(false);PostQuitMessage(0);return 0;}
+ if(m==WM_ERASEBKGND)return 1;
+ if(m==WM_TIMER){if(!IsIconic(h))InvalidateRect(h,0,FALSE);return 0;}
+ if(m==WM_PAINT){PAINTSTRUCT ps;HDC out=BeginPaint(h,&ps);static HBITMAP bm=0;if(!dc){dc=CreateCompatibleDC(out);bm=CreateCompatibleBitmap(out,1280,720);SelectObject(dc,bm);}draw();RECT r;GetClientRect(h,&r);StretchBlt(out,0,0,r.right,r.bottom,dc,0,0,1280,720,SRCCOPY);EndPaint(h,&ps);return 0;}
+ if(m==WM_CHAR&&page==4){size_t n=wcslen(draftName);if(w==8){if(n)draftName[n-1]=0;}else if(w>=32&&w!=127&&n<63){draftName[n]=(wchar_t)w;draftName[n+1]=0;}nameError=false;return 0;}
+ if(m==WM_KEYDOWN){if(game>=0){if(w==VK_ESCAPE){game=-1;detail=-1;}else if(w==VK_RETURN)startGame(game);return 0;}
+ if(page==4){if(w==VK_ESCAPE){page=1;profile=0;return 0;}if(w==VK_RETURN){size_t n=wcslen(draftName);while(n&&draftName[n-1]==L' ')draftName[--n]=0;const wchar_t* name=draftName;while(*name==L' ')++name;if(!*name){nameError=true;return 0;}HKEY key;if(RegCreateKeyExW(HKEY_CURRENT_USER,L"Software\\massPS5",0,nullptr,0,KEY_SET_VALUE,nullptr,&key,nullptr)!=ERROR_SUCCESS){nameError=true;return 0;}LONG result=RegSetValueExW(key,L"UserName",0,REG_SZ,reinterpret_cast<const BYTE*>(name),DWORD((wcslen(name)+1)*sizeof(wchar_t)));RegCloseKey(key);if(result!=ERROR_SUCCESS){nameError=true;return 0;}lstrcpynW(userName,name,64);extraUser=true;profile=2;page=1;clickSound(w);return 0;}return 0;}
+
+ if(w==VK_LEFT||w==VK_RIGHT||w==VK_RETURN||w==VK_TAB||w==VK_F2||w==VK_ESCAPE)clickSound(w);
+ if(w==VK_F11){if(!full){GetWindowRect(h,&oldWindow);MONITORINFO mi{sizeof(MONITORINFO)};GetMonitorInfoW(MonitorFromWindow(h,MONITOR_DEFAULTTONEAREST),&mi);SetWindowLongPtrW(h,GWL_STYLE,WS_POPUP|WS_VISIBLE);SetWindowPos(h,HWND_TOP,mi.rcMonitor.left,mi.rcMonitor.top,mi.rcMonitor.right-mi.rcMonitor.left,mi.rcMonitor.bottom-mi.rcMonitor.top,SWP_FRAMECHANGED);}else{SetWindowLongPtrW(h,GWL_STYLE,WS_OVERLAPPEDWINDOW|WS_VISIBLE);SetWindowPos(h,nullptr,oldWindow.left,oldWindow.top,oldWindow.right-oldWindow.left,oldWindow.bottom-oldWindow.top,SWP_FRAMECHANGED|SWP_NOZORDER);}full=!full;return 0;}
+ if(page==0){page=3;return 0;}if(page==3){if(w==VK_RETURN||w==VK_SPACE)page=1;return 0;}
+ if(page==1){if(deleteConfirm){if(w==VK_ESCAPE){deleteConfirm=false;return 0;}if(w==VK_RETURN){HKEY k;LONG rc=RegOpenKeyExW(HKEY_CURRENT_USER,L"Software\\massPS5",0,KEY_SET_VALUE,&k);if(rc==ERROR_SUCCESS){rc=RegDeleteValueW(k,L"UserName");RegCloseKey(k);}if(rc==ERROR_SUCCESS||rc==ERROR_FILE_NOT_FOUND){extraUser=false;lstrcpynW(userName,L"massPS5",64);profile=1;detail=-1;deleteError=false;}else deleteError=true;deleteConfirm=false;}return 0;}if(w==VK_DELETE&&profile==2&&extraUser){deleteConfirm=true;deleteError=false;return 0;}int count=extraUser?3:2;if(w==VK_LEFT)profile=(profile+count-1)%count;if(w==VK_RIGHT)profile=(profile+1)%count;if(w==VK_RETURN){detail=-1;center=false;topFocus=-1;if(profile==0){page=4;draftName[0]=0;nameError=false;SetFocus(h);}else page=2;}if(w==VK_ESCAPE)DestroyWindow(h);return 0;}
+ if(w==VK_F2){center=!center;return 0;}
+ if(w==VK_ESCAPE){if(center)center=false;else if(detail>=30&&detail<=34){detail=21;}else if(detail>=0){detail=-1;fade=.35f;}else {page=1;topFocus=-1;detail=-1;center=false;}return 0;}
+ if(center){if(w==VK_LEFT)control=(control+8)%9;if(w==VK_RIGHT)control=(control+1)%9;if(w==VK_RETURN){if(control==8)DestroyWindow(h);else if(control==7){detail=20;center=false;}else if(control==0)center=false;}return 0;}
+ if(detail>=0){if(detail>=30&&detail<=34){if(w==VK_RETURN){if(detail==32)ShellExecuteW(h,L"open",L"control.exe",nullptr,nullptr,SW_SHOWNORMAL);if(detail==33)ShellExecuteW(h,L"open",L"ncpa.cpl",nullptr,nullptr,SW_SHOWNORMAL);if(detail==34){notifications=!notifications;HKEY k;if(RegCreateKeyExW(HKEY_CURRENT_USER,L"Software\\massPS5",0,nullptr,0,KEY_SET_VALUE,nullptr,&k,nullptr)==ERROR_SUCCESS){DWORD v=notifications;RegSetValueExW(k,L"Notifications",0,REG_DWORD,reinterpret_cast<const BYTE*>(&v),sizeof(v));RegCloseKey(k);}}}return 0;}if(detail==20){if(w==VK_LEFT)profileTab=(profileTab+3)%4;if(w==VK_RIGHT)profileTab=(profileTab+1)%4;return 0;}if(detail==21){if(w==VK_UP)settingsRow=(settingsRow+7)%8;if(w==VK_DOWN)settingsRow=(settingsRow+1)%8;if(w==VK_RETURN){if(settingsRow==1){soundEnabled=!soundEnabled;HKEY k;if(RegCreateKeyExW(HKEY_CURRENT_USER,L"Software\\massPS5",0,nullptr,0,KEY_SET_VALUE,nullptr,&k,nullptr)==ERROR_SUCCESS){DWORD v=soundEnabled;RegSetValueExW(k,L"Sound",0,REG_DWORD,reinterpret_cast<const BYTE*>(&v),sizeof(v));RegCloseKey(k);}}if(settingsRow==2)SendMessageW(h,WM_KEYDOWN,VK_F11,0);if(settingsRow==0){detail=-1;page=1;}if(settingsRow>=3)detail=30+settingsRow-3;}return 0;}if(detail==6&&!media&&w==VK_RETURN){plusActive=true;HKEY key;if(RegCreateKeyExW(HKEY_CURRENT_USER,L"Software\\massPS5",0,nullptr,0,KEY_SET_VALUE,nullptr,&key,nullptr)==ERROR_SUCCESS){DWORD value=1;RegSetValueExW(key,L"Plus",0,REG_DWORD,reinterpret_cast<const BYTE*>(&value),sizeof(value));RegCloseKey(key);}}else if(w==VK_RETURN&&detail<20){const wchar_t* dest=nullptr;if(media){const wchar_t* d[]={L"shell:My Video",L"shell:My Music",L"shell:My Video",L"shell:My Pictures",L"shell:Libraries",L"control.exe"};dest=d[detail];}else{const wchar_t* d[]={nullptr,nullptr,nullptr,nullptr,L"shell:My Video",nullptr,nullptr,nullptr,L"shell:My Pictures",L"control.exe",L"shell:Games"};dest=d[detail];}if(dest)ShellExecuteW(h,L"open",dest,nullptr,nullptr,SW_SHOWNORMAL);}return 0;}if(w==VK_UP){if(topFocus<0)topFocus=0;return 0;}if(w==VK_DOWN){topFocus=-1;return 0;}if(topFocus>=0){if(w==VK_LEFT)topFocus=(topFocus+1)%2;if(w==VK_RIGHT)topFocus=(topFocus+1)%2;if(w==VK_RETURN){detail=topFocus==0?21:20;topFocus=-1;}return 0;}if(w==VK_RETURN){if(!media&&(selected==2||selected==3||selected==5)){startGame(selected==2?0:selected==3?1:2);return 0;}detail=selected;fade=.35f;return 0;}if(w==VK_TAB){media=1-media;selected=0;focus=0;topFocus=-1;}if(w==VK_LEFT)selected=(selected+(media?5:10))%(media?6:11);if(w==VK_RIGHT)selected=(selected+1)%(media?6:11);return 0;
+ }
+ return DefWindowProcW(h,m,w,l);
+}
+int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int show){
+ HKEY k;if(RegOpenKeyExW(HKEY_CURRENT_USER,L"Software\\massPS5",0,KEY_QUERY_VALUE,&k)==ERROR_SUCCESS){DWORD n=sizeof(userName),v=0;extraUser=RegQueryValueExW(k,L"UserName",0,0,(BYTE*)userName,&n)==ERROR_SUCCESS&&userName[0];n=4;if(RegQueryValueExW(k,L"Plus",0,0,(BYTE*)&v,&n)==ERROR_SUCCESS)plusActive=v!=0;n=4;if(RegQueryValueExW(k,L"Sound",0,0,(BYTE*)&v,&n)==ERROR_SUCCESS)soundEnabled=v!=0;n=4;if(RegQueryValueExW(k,L"Notifications",0,0,(BYTE*)&v,&n)==ERROR_SUCCESS)notifications=v!=0;RegCloseKey(k);}
+ WNDCLASSW wc={};wc.hInstance=instance;wc.lpfnWndProc=proc;wc.lpszClassName=L"massPS5Lite";wc.hCursor=LoadCursorW(0,IDC_ARROW);if(!RegisterClassW(&wc))return 1;HWND h=CreateWindowW(wc.lpszClassName,L"massPS5 Lite",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1024,600,0,0,instance,0);if(!h)return 1;started=GetTickCount();ShowWindow(h,show);SetTimer(h,1,33,0);MSG msg;while(GetMessageW(&msg,0,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return 0;}
