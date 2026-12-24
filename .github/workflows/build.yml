@@ -7,12 +7,22 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Generate approved desktop icon
+        shell: pwsh
+        run: |
+          python -m pip install svglib reportlab pillow rl-renderPM
+          @'
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><rect x="4" y="4" width="248" height="248" rx="48" fill="#101116"/><g fill="#ffffff" transform="translate(128 124) scale(2.8)"><path d="M-5 -25 C16 -20 22 -17 22 -7 C22 3 15 5 9 1 L9 -12 C9 -16 4 -18 4 -13 L4 24 L-5 21 Z"/><path d="M-8 0 C-38 8 -37 13 -16 17 L-8 15 L-8 10 C-25 13 -28 9 -8 5 Z"/><path d="M7 9 C28 1 43 10 27 17 L7 24 L7 18 C32 10 22 9 7 14 Z"/></g></svg>
+          '@ | Set-Content -Encoding utf8 icon.svg
+          python -c "from svglib.svglib import svg2rlg; from reportlab.graphics import renderPM; from PIL import Image; renderPM.drawToFile(svg2rlg('icon.svg'),'icon.png',fmt='PNG',dpi=288,backend='_renderPM'); Image.open('icon.png').convert('RGBA').resize((256,256),Image.Resampling.LANCZOS).save('app.ico',sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
+          '101 ICON "app.ico"' | Set-Content -Encoding ascii app.rc
       - name: Compile
         shell: cmd
         run: |
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
           mkdir build
-          cl /nologo /std:c++17 /EHsc /O2 /MT /DUNICODE /D_UNICODE src\main.cpp /Fe:build\massPS5.exe /link /SUBSYSTEM:WINDOWS d3d11.lib dxgi.lib user32.lib
+          rc /nologo /fo app.res app.rc
+          cl /nologo /std:c++17 /EHsc /O2 /MT /DUNICODE /D_UNICODE src\main.cpp app.res /Fe:build\massPS5.exe /link /SUBSYSTEM:WINDOWS d3d11.lib dxgi.lib user32.lib
       - uses: actions/upload-artifact@v4
         with:
           name: massPS5-x64
