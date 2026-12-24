@@ -163,7 +163,7 @@ static bool resize(UINT w,UINT h){
 static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  if(m==WM_DESTROY){audio(false);PostQuitMessage(0);return 0;}
  if(m==WM_SIZE&&swap&&w!=SIZE_MINIMIZED){resize(LOWORD(l),HIWORD(l));return 0;}
- if(m==WM_COMMAND&&LOWORD(w)==1001&&page==4){GetWindowTextW(nameEdit,userName,64);if(!userName[0])return 0;DestroyWindow(nameEdit);DestroyWindow(GetDlgItem(h,1001));nameEdit=nullptr;extraUser=true;profile=2;page=1;SetFocus(h);return 0;}
+ if(m==WM_COMMAND&&LOWORD(w)==1001&&page==4){GetWindowTextW(nameEdit,userName,64);if(!userName[0])return 0;DestroyWindow(nameEdit);DestroyWindow(GetDlgItem(h,1001));nameEdit=nullptr;extraUser=true;HKEY userKey;if(RegCreateKeyExW(HKEY_CURRENT_USER,L"Software\\massPS5",0,nullptr,0,KEY_SET_VALUE,nullptr,&userKey,nullptr)==ERROR_SUCCESS){RegSetValueExW(userKey,L"UserName",0,REG_SZ,reinterpret_cast<const BYTE*>(userName),DWORD((wcslen(userName)+1)*sizeof(wchar_t)));RegCloseKey(userKey);}profile=2;page=1;SetFocus(h);return 0;}
  if(m==WM_KEYDOWN){
  if(w==VK_LEFT||w==VK_RIGHT||w==VK_RETURN||w==VK_TAB||w==VK_F2||w==VK_ESCAPE)clickSound(w);
  if(w==VK_F11){if(!full){GetWindowRect(h,&oldWindow);MONITORINFO mi{sizeof(MONITORINFO)};GetMonitorInfoW(MonitorFromWindow(h,MONITOR_DEFAULTTONEAREST),&mi);SetWindowLongPtrW(h,GWL_STYLE,WS_POPUP|WS_VISIBLE);SetWindowPos(h,HWND_TOP,mi.rcMonitor.left,mi.rcMonitor.top,mi.rcMonitor.right-mi.rcMonitor.left,mi.rcMonitor.bottom-mi.rcMonitor.top,SWP_FRAMECHANGED);}else{SetWindowLongPtrW(h,GWL_STYLE,WS_OVERLAPPEDWINDOW|WS_VISIBLE);SetWindowPos(h,nullptr,oldWindow.left,oldWindow.top,oldWindow.right-oldWindow.left,oldWindow.bottom-oldWindow.top,SWP_FRAMECHANGED|SWP_NOZORDER);}full=!full;return 0;}
@@ -178,6 +178,7 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
  DWORD value=0,bytes=sizeof(value);if(RegGetValueW(HKEY_CURRENT_USER,L"Software\\massPS5",L"Plus",RRF_RT_REG_DWORD,nullptr,&value,&bytes)==ERROR_SUCCESS)plusActive=value!=0;
+ DWORD userBytes=sizeof(userName);if(RegGetValueW(HKEY_CURRENT_USER,L"Software\\massPS5",L"UserName",RRF_RT_REG_SZ,nullptr,userName,&userBytes)==ERROR_SUCCESS&&userName[0])extraUser=true;
  WNDCLASSW wc{};wc.hInstance=instance;wc.lpfnWndProc=proc;wc.lpszClassName=L"massPS5";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
  if(!RegisterClassW(&wc))return 1;
  HWND h=CreateWindowW(wc.lpszClassName,L"massPS5 - Interface Preview",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,720,nullptr,nullptr,instance,nullptr);
