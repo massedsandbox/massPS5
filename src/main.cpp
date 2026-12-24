@@ -4,6 +4,7 @@
 #include <dwrite.h>
 #include <cmath>
 #include <cstring>
+#include <cstdlib>
 #include <mmsystem.h>
 #pragma comment(lib,"winmm.lib")
 #pragma comment(lib,"advapi32.lib")
@@ -75,32 +76,41 @@ static void psMark(float x,float y,float k){
 }
 static void glyph(int id,float x,float y,float scale=1){
  auto old=D2D1::Matrix3x2F::Identity();ui->GetTransform(&old);
+ auto aa=ui->GetAntialiasMode();ui->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
  ui->SetTransform(D2D1::Matrix3x2F::Scale(scale,scale)*D2D1::Matrix3x2F::Translation(x,y)*old);
- switch(id){
- case 0: line(-13,0,0,-12);line(0,-12,13,0);outline(-10,0,20,13,1);break;
- case 1: outline(-14,-10,23,17,2);line(-8,12,14,12);line(14,12,14,-4);break;
- case 2: ring(0,-2,9);line(-9,-2,-12,9);line(9,-2,12,9);line(-12,9,12,9);circle(0,13,2);break;
- case 3: ring(-6,-5,5);ring(7,-5,5);outline(-15,3,30,10,5);break;
- case 4: line(0,-13,0,8);line(0,-13,12,-9);line(12,-9,12,3);circle(-5,9,5);circle(7,4,5);break;
- case 5: outline(-13,-5,8,10,1);line(-5,-5,4,-12);line(4,-12,4,12);line(4,12,-5,5);ring(5,0,10);break;
- case 6: outline(-16,-8,32,16,6);line(-11,0,-3,0);line(-7,-4,-7,4);circle(8,-3,2);circle(12,3,2);break;
- case 7: ring(0,-6,6);outline(-12,3,24,12,6);break;
- case 8: ring(0,1,12);color(.045f,.05f,.07f);rect(-4,-15,8,9);color(1,1,1);line(0,-15,0,0,3);break;
- case 9: ring(-3,-3,9);line(4,4,13,13,3);break;
- case 10: ring(0,0,9);ring(0,0,3);for(int i=0;i<8;i++){float a=i*3.14159f/4;line(cosf(a)*9,sinf(a)*9,cosf(a)*14,sinf(a)*14,4);}break;
- case 11: outline(-12,-8,24,22,2);ui->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(0,-8),5,6),brush.Get(),2);break;
- case 12: for(int i=0;i<2;i++)for(int j=0;j<2;j++)outline(-13+i*15,-13+j*15,11,11,1);break;
- case 18: for(int i=0;i<3;i++){line(-15,-10+i*10,-4,-15+i*10,4);line(-4,-15+i*10,8,-10+i*10,4);}break;
- case 19: ring(0,0,13);circle(-5,-2,3);circle(5,-2,3);line(-5,7,5,7,2);break;
- case 23: circle(0,0,14);color(.05f,.25f,.55f);line(-5,-7,7,0,4);line(7,0,-5,7,4);break;
- case 15: ring(0,0,13);line(-9,9,8,-8,3);line(8,-8,4,4,3);line(8,-8,-4,-4,3);line(-9,9,-15,15,2);break;
- case 16: outline(-16,-10,32,20,1);outline(0,0,18,13,2);ring(9,6,3);break;
- case 17: for(int i=0;i<3;i++)for(int j=0;j<2;j++)rect(-15+i*10,-13+j*10,7,7);outline(-3,5,20,10,4);break;
- case 14: rect(-4,-15,8,30,1);rect(-15,-4,30,8,1);break;
- case 13: line(-8,-12,12,0,3);line(12,0,-8,12,3);line(-8,12,-8,-12,3);break;
- default: ring(0,0,12);break;
+ // Each icon is a single filled geometry; inner contours use alternate fill.
+ static const wchar_t* paths[]={
+ L"M -15 0 L 0 -14 L 15 0 L 11 3 L 11 14 L 3 14 L 3 5 L -3 5 L -3 14 L -11 14 L -11 3 Z",
+ L"M -15 -12 L 8 -12 L 8 -8 L -11 -8 L -11 7 L -15 7 Z M -7 -5 L 15 -5 L 15 13 L -7 13 Z M -3 -1 L -3 9 L 11 9 L 11 -1 Z",
+ L"M -13 9 C -8 4 -10 -7 -5 -10 C -3 -15 3 -15 5 -10 C 10 -7 8 4 13 9 Z M -4 12 C -3 17 3 17 4 12 Z",
+ L"M -13 -12 C -22 -12 -22 2 -13 2 C -4 2 -4 -12 -13 -12 Z M 8 -12 C -1 -12 -1 2 8 2 C 17 2 17 -12 8 -12 Z M -22 13 C -22 1 -4 1 -4 13 Z M -1 13 C -1 1 17 1 17 13 Z",
+ L"M -3 -14 L 13 -18 L 13 6 C 13 14 1 14 1 7 C 1 3 6 1 9 2 L 9 -9 L 1 -7 L 1 12 C 1 20 -12 20 -12 13 C -12 8 -7 6 -3 8 Z",
+ L"M -15 -6 L -8 -6 L 2 -14 L 2 14 L -8 6 L -15 6 Z M 6 -9 C 15 -5 15 5 6 9 L 6 5 C 10 2 10 -2 6 -5 Z M 9 -15 C 24 -8 24 8 9 15 L 9 11 C 19 5 19 -5 9 -11 Z",
+ L"M -10 -9 C -17 -9 -20 3 -18 10 C -16 16 -9 10 -5 5 L 5 5 C 9 10 16 16 18 10 C 20 3 17 -9 10 -9 Z M -12 -4 L -8 -4 L -8 -1 L -5 -1 L -5 3 L -8 3 L -8 6 L -12 6 L -12 3 L -15 3 L -15 -1 L -12 -1 Z M 8 -4 C 4 -4 4 2 8 2 C 12 2 12 -4 8 -4 Z M 13 1 C 9 1 9 7 13 7 C 17 7 17 1 13 1 Z",
+ L"M 0 -15 C -10 -15 -10 -1 0 -1 C 10 -1 10 -15 0 -15 Z M -15 14 C -15 -3 15 -3 15 14 Z",
+ L"M -2 -16 L 2 -16 L 2 1 L -2 1 Z M -7 -12 C -23 -3 -14 17 0 17 C 14 17 23 -3 7 -12 L 5 -8 C 17 -1 10 13 0 13 C -10 13 -17 -1 -5 -8 Z",
+ L"M -4 -15 C -19 -15 -19 7 -4 7 C 0 7 2 6 4 4 L 14 14 L 17 11 L 7 1 C 13 -8 5 -15 -4 -15 Z M -4 -11 C 7 -11 7 3 -4 3 C -15 3 -15 -11 -4 -11 Z",
+ L"M -3 -16 L 3 -16 L 5 -11 L 9 -9 L 14 -10 L 17 -4 L 13 0 L 13 4 L 16 8 L 12 13 L 7 12 L 3 16 L -3 16 L -5 11 L -9 9 L -14 10 L -17 4 L -13 0 L -13 -4 L -16 -8 L -12 -13 L -7 -12 Z M 0 -6 C -8 -6 -8 6 0 6 C 8 6 8 -6 0 -6 Z",
+ L"M -14 -7 L -7 -7 C -7 -20 7 -20 7 -7 L 14 -7 L 16 15 L -16 15 Z M -4 -7 L 4 -7 C 4 -15 -4 -15 -4 -7 Z M -10 -3 L -12 11 L 12 11 L 10 -3 Z",
+ L"M -14 -14 L -2 -14 L -2 -2 L -14 -2 Z M 2 -14 L 14 -14 L 14 -2 L 2 -2 Z M -14 2 L -2 2 L -2 14 L -14 14 Z M 2 2 L 14 2 L 14 14 L 2 14 Z",
+ L"M -9 -15 L 16 0 L -9 15 Z M -5 -8 L -5 8 L 8 0 Z",
+ L"M -5 -16 L 5 -16 L 5 -5 L 16 -5 L 16 5 L 5 5 L 5 16 L -5 16 L -5 5 L -16 5 L -16 -5 L -5 -5 Z",
+ L"M 0 -16 C -22 -16 -22 16 0 16 C 22 16 22 -16 0 -16 Z M 0 -12 C 16 -12 16 12 0 12 C -16 12 -16 -12 0 -12 Z M -9 9 L -4 -4 L 12 -12 L 4 5 Z",
+ L"M -17 -12 L 17 -12 L 17 3 L 13 3 L 13 -8 L -13 -8 L -13 8 L -2 8 L -2 12 L -17 12 Z M 0 0 L 18 0 L 18 14 L 0 14 Z M 9 3 C 3 3 3 11 9 11 C 15 11 15 3 9 3 Z",
+ L"M -16 -14 L -8 -14 L -8 -6 L -16 -6 Z M -4 -14 L 4 -14 L 4 -6 L -4 -6 Z M 8 -14 L 16 -14 L 16 -6 L 8 -6 Z M -16 -2 L -8 -2 L -8 6 L -16 6 Z M -4 -2 L 4 -2 L 4 6 L -4 6 Z M 4 8 C 0 8 0 16 4 16 L 14 16 C 20 16 20 8 14 8 Z",
+ L"M -16 -10 L -5 -15 L 7 -10 L -4 -5 Z M -16 0 L -5 -5 L 7 0 L -4 5 Z M -16 10 L -5 5 L 7 10 L -4 15 Z",
+ L"M -15 -8 C -15 -19 15 -19 15 -8 L 15 7 C 15 18 -15 18 -15 7 Z M -10 -5 L -10 5 L 10 5 L 10 -5 Z"
+ };
+ int idx=id==23?13:id;if(idx<0||idx>=20)idx=12;
+ ComPtr<ID2D1PathGeometry> g;ComPtr<ID2D1GeometrySink> p;
+ if(SUCCEEDED(factory->CreatePathGeometry(g.GetAddressOf()))&&SUCCEEDED(g->Open(p.GetAddressOf()))){
+ p->SetFillMode(D2D1_FILL_MODE_ALTERNATE);const wchar_t* q=paths[idx];bool open=false;
+ auto num=[&](){while(*q==L' ')++q;wchar_t* e;float v=(float)wcstod(q,&e);q=e;return v;};
+ auto pt=[&](){float a=num(),b=num();return D2D1::Point2F(a,b);};
+ while(*q){wchar_t c=*q++;if(c==L'M'){if(open)p->EndFigure(D2D1_FIGURE_END_CLOSED);p->BeginFigure(pt(),D2D1_FIGURE_BEGIN_FILLED);open=true;}else if(c==L'L')p->AddLine(pt());else if(c==L'C'){auto a=pt(),b=pt(),c=pt();p->AddBezier(D2D1::BezierSegment(a,b,c));}else if(c==L'Z'&&open){p->EndFigure(D2D1_FIGURE_END_CLOSED);open=false;}}
+ if(open)p->EndFigure(D2D1_FIGURE_END_CLOSED);if(SUCCEEDED(p->Close()))ui->FillGeometry(g.Get(),brush.Get());
  }
- ui->SetTransform(old);
+ ui->SetTransform(old);ui->SetAntialiasMode(aa);
 }
 static const wchar_t* games[]={L"PlayStation Store",L"Explore",L"Neon Runner",L"Pixel Adventure",L"Share Factory",L"Astro Playroom",L"PlayStation Plus",L"Remote Play",L"Media Gallery",L"Accessories",L"Game Library"};
 static const wchar_t* symbols[]={L"\u25a3",L"\u2726",L"\u25b3",L"\u25c7",L"\u25a7",L"\u25a6"};
