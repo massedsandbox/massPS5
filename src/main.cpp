@@ -17,7 +17,7 @@ static ComPtr<ID2D1Factory> factory;
 static ComPtr<IDWriteFactory> fonts;
 static ComPtr<ID2D1RenderTarget> ui;
 static ComPtr<ID2D1SolidColorBrush> brush;
-static int page=0, selected=0, media=0, control=0, profile=0;
+static int page=0, selected=0, media=0, control=0, profile=1;
 static bool center=false, full=false;
 static int detail=-1;
 static bool music=false;
@@ -39,6 +39,11 @@ static void label(const wchar_t* t,float x,float y,float w,float h,float size,bo
 static void outline(float x,float y,float w,float h,float radius){ui->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x,y,x+w,y+h),radius,radius),brush.Get(),2);}
 static void line(float x,float y,float a,float b,float w=2){ui->DrawLine(D2D1::Point2F(x,y),D2D1::Point2F(a,b),brush.Get(),w);}
 static void ring(float x,float y,float r){ui->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(x,y),r,r),brush.Get(),2);}
+static void psMark(float x,float y,float k){
+ auto old=D2D1::Matrix3x2F::Identity();ui->GetTransform(&old);ui->SetTransform(D2D1::Matrix3x2F::Scale(k,k)*D2D1::Matrix3x2F::Translation(x,y)*old);
+ color(1,1,1);rect(-4,-24,7,45);line(2,-22,15,-17,6);line(15,-17,15,-4,6);line(15,-4,7,-2,5);
+ line(-9,1,-23,7,5);line(-23,7,-12,12,5);line(8,17,24,10,5);line(24,10,12,5,5);line(12,5,5,8,4);ui->SetTransform(old);
+}
 static void glyph(int id,float x,float y,float scale=1){
  auto old=D2D1::Matrix3x2F::Identity();ui->GetTransform(&old);
  ui->SetTransform(D2D1::Matrix3x2F::Scale(scale,scale)*D2D1::Matrix3x2F::Translation(x,y)*old);
@@ -85,10 +90,10 @@ static void draw(){
  if(page!=0||t<3||t>8){for(int i=0;i<260;i++){float x=fmodf(i*137.31f+t*(4+i%7),1280);float y=fmodf(i*71.13f+20*sinf(t*.3f+i),720);if(y<0)y+=720;color(.95f,.82f,.61f,.035f+.22f*(1+sinf(i+t))*.5f);circle(x,y,.5f+(i%7)*.45f);}
  for(int i=0;i<35;i++){color(.95f,.78f,.62f,.006f);circle(140,0,35+i*12);}}
  color(1,1,1);
- if(page==0){if(t>=3&&t<7){color(0,0,0);rect(0,0,1280,720);color(1,1,1,fminf(1,fminf(t-3,7-t)));glyph(6,480,350,2.4f);label(L"PS5",530,300,300,100,72);}else if(t>=7&&t<8){label(L"Welcome to PS5",0,340,1280,60,24,true);}}
+ if(page==0){if(t>=3&&t<7){color(0,0,0);rect(0,0,1280,720);color(1,1,1,fminf(1,fminf(t-3,7-t)));psMark(640,350,2.0f);}else if(t>=7&&t<8){label(L"Welcome to PS5",0,340,1280,60,24,true);}}
  else if(page==3){label(L"Press the PS button on your controller.",0,175,1280,50,25,true);ring(640,365,26);glyph(6,640,365,1.1f);label(L"Enter to continue",0,650,1280,40,18,true);}
  else {label(L"Welcome Back",0,100,1280,65,32,true);color(.75f,.75f,.8f);label(L"Who's using this controller?",0,165,1280,40,23,true);
- for(int i=0;i<2;i++){float x=535+i*210; color(.23f,.25f,.32f);circle(x,350,62);color(1,1,1);if(i==profile)ui->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(x,350),72,72),brush.Get(),2);glyph(7,x,350,2.5f);label(i?L"Guest":L"massPS5",x-90,430,180,40,22,true);}
+ for(int i=0;i<2;i++){float x=535+i*210; color(.23f,.25f,.32f);circle(x,350,62);color(1,1,1);if(i==profile)ui->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(x,350),72,72),brush.Get(),2);if(i==0){line(x-15,350,x+15,350,3);line(x,335,x,365,3);}else glyph(7,x,350,2.5f);label(i?L"massPS5":L"Add User",x-90,430,180,40,22,true);}
  label(L"Enter  Select",0,655,1280,40,18,true);}
  }else{
  color(1,1,1,media?.5f:1);label(L"Games",65,34,120,50,27);color(1,1,1,media?1:.5f);label(L"Media",180,34,120,50,27);
@@ -97,11 +102,12 @@ static void draw(){
  for(int i=0;i<6;i++){float scale=1+.28f* (1-fminf(1,fabsf(i-focus)));float w=74+48*(scale-1)/.28f,x=110+i*80+48*fminf(1,fmaxf(0,i-focus)),y=90;
  color(i==0?.12f:.08f+i*.055f,i==0?.35f:.13f+i*.025f,i==0?.75f:.23f+i*.035f);rect(x,y,w,w,9);color(.9f,.94f,1);const int ids[]={11,0,6,13,4,12};const int mids[]={0,4,13,12,12,10};glyph((media?mids:ids)[i],x+w/2,y+w/2,w/42);if(i==selected)outline(x-4,y-4,w+8,w+8,15);}
  color(1,1,1);label((media?apps:games)[selected],110+selected*80+130,172,600,40,22);
- for(int i=0;i<6;i++){color(.35f,.52f,.85f,.035f);circle(960,390,100+i*42);}
- color(1,1,1);label((media?apps:games)[selected],65,345,1100,90,56);color(.75f,.8f,.9f);label(L"Discover your next experience",70,430,850,45,24);
+ for(int i=0;i<18;i++){color(.08f,.32f,.42f,.065f);line(850+i*34,245,440+i*55,720,28);}
+ for(int i=0;i<80;i++){color(.55f,.75f,.85f,.12f);circle(700+fmodf(i*137.3f,570),230+fmodf(i*73.2f,470),1+i%2);}
+ color(1,1,1);label((media?apps:games)[selected],65,345,1100,90,56);color(.75f,.8f,.9f);label(selected==0?L"Discover":L"Activities",70,430,850,45,24);
  color(.9f,.92f,.96f);rect(70,505,220,52,26);color(.08f,.1f,.15f);label(L"Open",70,516,220,40,23,true);
  color(.8f,.85f,.95f);label(L"Tab  Games / Media     F2  Control Center     Esc  Switch user",65,665,1150,40,18);
- if(detail>=0){color(.025f,.035f,.06f,.97f);rect(0,0,1280,720);color(1,1,1);label((media?apps:games)[detail],65,75,1150,80,48);color(.7f,.75f,.85f);label(L"This section is in development.",65,180,1100,60,25);label(L"Esc  Back",65,660,1100,40,20);}
+ if(detail>=0){color(.025f,.035f,.06f,.97f);rect(0,0,1280,720);color(1,1,1);label(detail==6?L"massPS5":(media?apps:games)[detail],65,75,1150,80,48);color(.7f,.75f,.85f);if(detail==6){label(L"Overview       Games       Friends       Shared",65,180,1100,60,25);for(int i=0;i<4;i++){color(.12f,.14f,.18f);rect(65+i*290,260,270,300,10);}}else label(L"This section is in development.",65,180,1100,60,25);label(L"Esc  Back",65,660,1100,40,20);}
  if(panel>.005f){color(0,0,0,.68f*panel);rect(0,0,1280,720);ui->SetTransform(D2D1::Matrix3x2F::Translation(0, (1-panel)*180)*D2D1::Matrix3x2F::Scale(sz.width/1280,sz.height/720));for(int i=0;i<3;i++){color(.13f,.15f,.2f);rect(65+i*265,305,245,250,14);color(1,1,1);label(i==0?L"Official news":i==1?L"Recent activity":L"Welcome",80+i*265,490,220,50,22);}
  color(.045f,.05f,.07f,.98f);rect(0,590,1280,130);
  for(int i=0;i<9;i++){float x=100+i*130;color(1,1,1);if(i==control){color(.27f,.3f,.38f);circle(x,635,28);color(1,1,1);}glyph(i,x,635,1.15f);}
@@ -130,7 +136,7 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  if(page==1){if(w==VK_LEFT||w==VK_RIGHT)profile=1-profile;if(w==VK_RETURN)page=2;if(w==VK_ESCAPE)DestroyWindow(h);return 0;}
  if(w==VK_F2){center=!center;return 0;}
  if(w==VK_ESCAPE){if(center)center=false;else if(detail>=0){detail=-1;fade=.35f;}else page=1;return 0;}
- if(center){if(w==VK_LEFT)control=(control+8)%9;if(w==VK_RIGHT)control=(control+1)%9;if(w==VK_RETURN){if(control==8)DestroyWindow(h);else if(control==7){page=1;center=false;}else if(control==0)center=false;}return 0;}
+ if(center){if(w==VK_LEFT)control=(control+8)%9;if(w==VK_RIGHT)control=(control+1)%9;if(w==VK_RETURN){if(control==8)DestroyWindow(h);else if(control==7){detail=6;center=false;}else if(control==0)center=false;}return 0;}
  if(detail>=0)return 0;if(w==VK_RETURN){detail=selected;fade=.35f;return 0;}if(w==VK_TAB){media=1-media;selected=0;}if(w==VK_LEFT)selected=(selected+5)%6;if(w==VK_RIGHT)selected=(selected+1)%6;return 0;
  }
  return DefWindowProcW(h,m,w,l);
